@@ -1,0 +1,435 @@
+<script setup>
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { useUiStore } from '@/stores/ui'
+import { publicApi } from '@/api'
+import { errorKey } from '@/api/http'
+import { money, uuid } from '@/utils/format'
+import { rememberOrder } from '@/utils/publicOrders'
+import AppIcon from '@/components/AppIcon.vue'
+import PublicHeader from '@/components/PublicHeader.vue'
+import StatusBadge from '@/components/StatusBadge.vue'
+import ProductModal from '@/components/ProductModal.vue'
+import AtmosphereBg from '@/components/AtmosphereBg.vue'
+import { vTilt, vReveal } from '@/directives/motion'
+import i18n from '@/i18n'
+
+const route = useRoute()
+const ui = useUiStore()
+const t = (key) => i18n.global.t(key)
+
+const token = computed(() => route.params.token || '')
+const menu = ref(null)
+const table = ref(null)
+const loading = ref(true)
+const error = ref('')
+const activeCategory = ref('all')
+const cart = ref([])
+const customerName = ref('')
+const phone = ref('')
+const address = ref('')
+const note = ref('')
+const orderType = ref(token.value ? 'dine_in' : 'takeaway')
+const submitting = ref(false)
+const orderStatus = ref(null)
+const orderUuid = ref('')
+const pollTimer = ref(null)
+const currency = ref('UZS')
+const selected = ref(null)
+const heroEl = ref(null)
+
+const allProducts = computed(() => (menu.value?.categories || []).flatMap((category) => category.products))
+const productsById = computed(() => Object.fromEntries(allProducts.value.map((product) => [product.id, product])))
+const cartRows = computed(() =>
+  cart.value
+    .map((row) => {
+      const product = productsById.value[row.id]
+      if (!product) return null
+      return { ...row, product, lineTotal: Number(product.price) * row.quantity }
+    })
+    .filter(Boolean),
+)
+const total = computed(() => cartRows.value.reduce((sum, row) => sum + row.lineTotal, 0))
+const cartCount = computed(() => cart.value.reduce((sum, row) => sum + row.quantity, 0))
+const categories = computed(() => {
+  if (!menu.value) return []
+  if (activeCategory.value === 'all') return menu.value.categories
+  return menu.value.categories.filter((category) => category.id === activeCategory.value)
+})
+const terminal = ['completed', 'cancelled']
+const headerSubtitle = computed(() => {
+  const parts = []
+  if (menu.value?.restaurant?.address) parts.push(menu.value.restaurant.address)
+  if (table.value) parts.push(`${t('public.table')} №${table.value.number}`)
+  return parts.join(' · ')
+})
+
+function add(product) {
+  if (!product.is_available) return
+  const row = cart.value.find((item) => item.id === product.id)
+  if (row) row.quantity += 1
+  else cart.value.push({ id: product.id, quantity: 1 })
+}
+
+function increment(row, delta) {
+  row.quantity += delta
+  if (row.quantity <= 0) cart.value = cart.value.filter((item) => item.id !== row.id)
+}
+
+function saveCart() {
+  try {
+    localStorage.setItem(`r3d.public.cart.${token.value}`, JSON.stringify(cart.value))
+  } catch (err) {
+    /* ignore */
+  }
+}
+
+function restoreCart() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(`r3d.public.cart.${token.value}`) || '[]')
+    const ids = new Set(allProducts.value.map((product) => product.id))
+    cart.value = saved.filter((row) => ids.has(row.id))
+  } catch (err) {
+    cart.value = []
+  }
+}
+
+watch(cart, saveCart, { deep: true })
+
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    const { data } = await publicApi.menu({ lang: ui.lang })
+    menu.value = data
+    currency.value = data.restaurant.currency || 'UZS'
+    if (token.value) {
+      const response = await publicApi.table(token.value)
+      table.value = response.data.table
+      orderType.value = 'dine_in'
+    } else {
+      orderType.value = 'takeaway'
+    }
+    restoreCart()
+  } catch (err) {
+    error.value = t(errorKey(err))
+  } finally {
+    loading.value = false
+  }
+}
+
+async function submit() {
+  if (!cart.value.length || submitting.value) return
+  if (!customerName.value.trim()) return ui.toast(t('public.validationName'), 'error')
+  if (orderType.value !== 'dine_in' && phone.value.replace(/\D/g, '').length < 7) {
+    return ui.toast(t('public.validationPhone'), 'error')
+  }
+  if (orderType.value === 'delivery' && !address.value.trim()) {
+    return ui.toast(t('public.validationAddress'), 'error')
+  }
+  if (orderType.value === 'dine_in' && !token.value) {
+    return ui.toast(t('public.noTableOrderHint'), 'error')
+  }
+  submitting.value = true
+  try {
+    const id = uuid()
+    const payload = {
+      client_uuid: id,
+      type: orderType.value,
+      customer_name: customerName.value.trim(),
+      phone: phone.value.trim(),
+      note: note.value.trim(),
+      items: cart.value.map((row) => ({ product: row.id, quantity: row.quantity })),
+    }
+    if (orderType.value === 'dine_in' && token.value) payload.table_token = token.value
+    if (orderType.value === 'delivery') payload.address = address.value.trim()
+    const { data } = await publicApi.order(payload)
+    orderUuid.value = data.client_uuid || id
+    orderStatus.value = data.order
+    rememberOrder(orderUuid.value)
+    cart.value = []
+    saveCart()
+    try {
+      if (token.value) localStorage.setItem(`r3d.public.last.${token.value}`, orderUuid.value)
+    } catch (err) {
+      /* ignore */
+    }
+    startPolling()
+  } catch (err) {
+    ui.toast(t(errorKey(err)), 'error')
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function poll() {
+  if (!orderUuid.value) return
+  try {
+    const { data } = await publicApi.status(orderUuid.value)
+    orderStatus.value = data
+    if (terminal.includes(data.status)) stopPolling()
+  } catch (err) {
+    /* keep polling while the guest is on the page */
+  }
+}
+
+function startPolling() {
+  stopPolling()
+  pollTimer.value = setInterval(poll, 8000)
+}
+
+function stopPolling() {
+  if (pollTimer.value) clearInterval(pollTimer.value)
+  pollTimer.value = null
+}
+
+function onHeroMove(e) {
+  const el = heroEl.value
+  if (!el || !(window.matchMedia && matchMedia('(hover: hover) and (pointer: fine)').matches)) return
+  const r = el.getBoundingClientRect()
+  el.style.setProperty('--hx', Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2)).toFixed(3))
+  el.style.setProperty('--hy', Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2)).toFixed(3))
+}
+function onHeroLeave() {
+  heroEl.value?.style.setProperty('--hx', 0)
+  heroEl.value?.style.setProperty('--hy', 0)
+}
+let scrollRaf = 0
+function onPageScroll() {
+  if (scrollRaf) return
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0
+    heroEl.value?.style.setProperty('--hs', Math.min(window.scrollY, 600).toFixed(0))
+  })
+}
+function scrollToMenu() {
+  document.getElementById('menu-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function orderMore() {
+  stopPolling()
+  orderStatus.value = null
+  orderUuid.value = ''
+  try {
+    localStorage.removeItem(`r3d.public.last.${token.value}`)
+  } catch (err) {
+    /* ignore */
+  }
+}
+
+watch(
+  () => ui.lang,
+  () => load(),
+)
+
+watch(
+  () => ui.theme,
+  () => ui.applyTheme(),
+)
+
+onMounted(async () => {
+  window.addEventListener('scroll', onPageScroll, { passive: true })
+  ui.applyTheme()
+  await load()
+  try {
+    const last = localStorage.getItem(`r3d.public.last.${token.value}`)
+    if (last) {
+      orderUuid.value = last
+      await poll()
+      if (orderStatus.value && !terminal.includes(orderStatus.value.status)) startPolling()
+    }
+  } catch (err) {
+    /* ignore */
+  }
+})
+
+onUnmounted(() => {
+  stopPolling()
+  window.removeEventListener('scroll', onPageScroll)
+})
+</script>
+
+<template>
+  <div class="menu-page">
+    <AtmosphereBg />
+    <PublicHeader :title="menu?.restaurant?.name || $t('appName')" :subtitle="headerSubtitle" :logo="menu?.restaurant?.logo || ''" />
+
+    <div v-if="loading" class="menu-empty">{{ $t('public.loading') }}</div>
+    <div v-else-if="error" class="menu-empty">{{ error }}</div>
+    <div v-else-if="menu" class="menu-body">
+      <main>
+        <section ref="heroEl" class="hero-fit" @pointermove="onHeroMove" @pointerleave="onHeroLeave">
+          <div class="hero-fit-copy">
+            <span class="hero-fit-kicker">{{ $t('public.hero.kicker') }}</span>
+            <h1>{{ menu.restaurant?.name || $t('appName') }}</h1>
+            <p>{{ $t('public.hero.subtitle') }}</p>
+            <div class="hero-fit-actions">
+              <button class="btn btn-primary" type="button" @click="scrollToMenu">{{ $t('public.hero.order') }}</button>
+              <RouterLink class="hero-fit-ghost" to="/reserve">{{ $t('public.navReserve') }}</RouterLink>
+            </div>
+            <ul class="hero-fit-meta">
+              <li>{{ $t('public.hero.b1') }}</li>
+              <li>{{ $t('public.hero.b2') }}</li>
+              <li>{{ $t('public.hero.b3') }}</li>
+            </ul>
+          </div>
+          <div class="hero-fit-brand hero-fit-logo">
+            <div class="hb-layer l1" aria-hidden="true">
+              <span class="hb-ring r1"></span><span class="hb-ring r2"></span><span class="hb-ring r3"></span>
+            </div>
+            <div class="hb-layer l3 hero-logo-layer">
+              <img class="hero-brand-logo" :src="menu?.restaurant?.logo || '/restoran3d-logo.png'" :alt="menu?.restaurant?.name || 'Restoran logo'" />
+              <span class="hero-logo-caption">EST. · PREMIUM RESTAURANT</span>
+            </div>
+          </div>
+        </section>
+
+        <div v-if="!token" class="info-box" style="margin-bottom: 14px">{{ $t('public.noTableOrderHint') }}</div>
+
+        <div id="menu-list" class="food-section-head">
+          <div>
+            <span class="food-kicker">MENU</span>
+            <h2>{{ $t('public.menuTitle') }}</h2>
+          </div>
+        </div>
+        <div class="menu-cats food-categories">
+          <button type="button" class="menu-cat" :class="{ 'is-active': activeCategory === 'all' }" @click="activeCategory = 'all'">
+            {{ $t('pos.allCategories') }}
+          </button>
+          <button
+            v-for="category in menu.categories"
+            :key="category.id"
+            type="button"
+            class="menu-cat"
+            :class="{ 'is-active': activeCategory === category.id }"
+            @click="activeCategory = category.id"
+          >
+            {{ category.name }}
+          </button>
+        </div>
+
+        <section v-for="category in categories" :key="category.id" class="food-category">
+          <h3 class="food-category-title">{{ category.name }}</h3>
+          <div class="product-grid">
+            <article
+              v-for="(product, index) in category.products"
+              :key="product.id"
+              v-tilt
+              v-reveal
+              class="food-card"
+              :class="{ 'is-off': !product.is_available }"
+              :style="{ '--i': index % 8 }"
+            >
+              <span v-if="!product.is_available" class="food-card-badge is-off">{{ $t('public.unavailable') }}</span>
+              <button v-if="product.model_3d_url" class="model-chip" type="button" @click.stop="selected = product">🧊 3D</button>
+              <div class="ff-media" role="button" tabindex="0" @click="selected = product" @keydown.enter="selected = product">
+                <img v-if="product.image_url" :src="product.image_url" :alt="product.name" loading="lazy" />
+                <div v-else class="ff-noimg">🍽️</div>
+              </div>
+              <div class="info">
+                <h3>{{ product.name }}</h3>
+                <p>{{ product.description }}</p>
+                <span class="price">{{ money(product.price, currency, ui.lang) }}</span>
+                <button type="button" class="btn btn-primary" :disabled="!product.is_available" @click="add(product)">
+                  <AppIcon name="plus" :size="14" /> {{ product.is_available ? $t('public.addToCart') : $t('public.unavailable') }}
+                </button>
+              </div>
+            </article>
+          </div>
+        </section>
+      </main>
+
+      <aside class="menu-cart">
+        <div class="cart-head">
+          <h3>{{ $t('public.cart') }} <span class="muted small">({{ cartCount }})</span></h3>
+        </div>
+
+        <div v-if="orderStatus" class="card-body">
+          <div class="pos-success" style="padding: 12px 4px">
+            <span class="success-mark"><AppIcon name="check" :size="24" /></span>
+            <h3>{{ $t('public.successTitle') }}</h3>
+            <p>{{ $t('public.successHint') }}</p>
+          </div>
+          <div class="detail-list">
+            <div class="detail-row"><span>{{ $t('public.orderNumber') }}</span><span>#{{ orderStatus.number }}</span></div>
+            <div class="detail-row"><span>{{ $t('public.status') }}</span><StatusBadge :status="orderStatus.status" /></div>
+            <div class="detail-row"><span>{{ $t('public.orderTypeLabel') }}</span><span>{{ $t(`orderType.${orderStatus.type}`) }}</span></div>
+            <div class="detail-row"><span>{{ $t('public.cartTotal') }}</span><span>{{ money(orderStatus.total, currency, ui.lang) }}</span></div>
+          </div>
+          <button class="btn btn-secondary btn-block mt-sm" type="button" @click="orderMore">{{ $t('public.orderMore') }}</button>
+          <RouterLink class="btn btn-ghost btn-block mt-sm" to="/my-orders">{{ $t('public.myOrders') }}</RouterLink>
+        </div>
+
+        <template v-else>
+          <div class="cart-body">
+            <div v-if="!cartRows.length" class="cart-empty">{{ $t('public.emptyCart') }}</div>
+            <div v-for="row in cartRows" :key="row.id" class="cart-row">
+              <div class="cart-thumb">{{ row.product.name.slice(0, 2) }}</div>
+              <div class="cart-main">
+                <div class="cart-name">{{ row.product.name }}</div>
+                <div class="cart-price">{{ money(row.product.price, currency, ui.lang) }}</div>
+                <div class="cart-controls">
+                  <div class="qty">
+                    <button type="button" @click="increment(row, -1)">−</button>
+                    <span>{{ row.quantity }}</span>
+                    <button type="button" @click="increment(row, 1)">+</button>
+                  </div>
+                </div>
+              </div>
+              <div class="cart-line">{{ money(row.lineTotal, currency, ui.lang) }}</div>
+            </div>
+          </div>
+          <div class="cart-foot">
+            <div class="order-type-picker">
+              <button
+                v-if="token"
+                type="button"
+                :class="{ 'is-active': orderType === 'dine_in' }"
+                @click="orderType = 'dine_in'"
+              >
+                {{ $t('public.dineIn') }}
+              </button>
+              <button type="button" :class="{ 'is-active': orderType === 'takeaway' }" @click="orderType = 'takeaway'">
+                {{ $t('public.takeaway') }}
+              </button>
+              <button type="button" :class="{ 'is-active': orderType === 'delivery' }" @click="orderType = 'delivery'">
+                {{ $t('public.delivery') }}
+              </button>
+            </div>
+            <input v-model="customerName" class="input" :placeholder="$t('public.namePlaceholder')" />
+            <input v-model="phone" class="input" :placeholder="$t('public.phonePlaceholder')" inputmode="tel" />
+            <input
+              v-if="orderType === 'delivery'"
+              v-model="address"
+              class="input"
+              :placeholder="$t('public.addressPlaceholder')"
+            />
+            <input v-model="note" class="input" :placeholder="$t('public.note')" />
+            <div class="cart-total">
+              <span>{{ $t('public.cartTotal') }}</span>
+              <strong>{{ money(total, currency, ui.lang) }}</strong>
+            </div>
+            <button
+              type="button"
+              class="btn btn-primary btn-block"
+              :disabled="!cart.length || submitting"
+              @click="submit"
+            >
+              {{ submitting ? $t('public.sending') : $t('public.submitOrder') }}
+            </button>
+          </div>
+        </template>
+      </aside>
+    </div>
+
+    <footer class="menu-foot">{{ $t('public.poweredBy') }}</footer>
+
+    <ProductModal
+      v-if="selected"
+      :product="selected"
+      :currency="currency"
+      @close="selected = null"
+      @add="(p) => { add(p); selected = null }"
+    />
+  </div>
+</template>

@@ -1,0 +1,55 @@
+# Render Blueprint for the BACKEND (Django + Channels). The frontend goes to Vercel.
+# Render dashboard -> New -> Blueprint -> select this repo.
+services:
+  - type: web
+    name: restoran3d-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: starter            # a persistent disk needs a paid instance; see docs/DEPLOYMENT.md for S3/R2 alternative
+    healthCheckPath: /api/health/
+    disk:
+      name: media
+      mountPath: /app/media
+      sizeGB: 2
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: SERVE_MEDIA
+        value: "1"
+      - key: DJANGO_TIMEZONE
+        value: Asia/Tashkent
+      - key: DATABASE_URL
+        fromDatabase:
+          name: restoran3d-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: restoran3d-redis
+          property: connectionString
+      # Fill these in the Render dashboard (sync: false = not stored in git):
+      - key: CORS_ALLOWED_ORIGINS        # e.g. https://restoran3d.vercel.app
+        sync: false
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS # same value as above
+        sync: false
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD              # >= 10 characters
+        sync: false
+
+  - type: keyvalue
+    name: restoran3d-redis
+    plan: free
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []
+
+databases:
+  - name: restoran3d-db
+    databaseName: restoran3d
+    user: restoran
+    plan: basic-256mb

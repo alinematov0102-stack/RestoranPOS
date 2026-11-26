@@ -1,12 +1,17 @@
 {
-  "name": "FastFood",
-  "short_name": "FastFood",
-  "start_url": "./index.html",
-  "scope": "./",
+  "name": "Restoran3D",
+  "short_name": "Restoran3D",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#faf6ef",
-  "theme_color": "#9b2c3a",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020",
   "icons": [
-    { "src": "../img/logo-mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    {
+      "src": "/logo-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
   ]
 }

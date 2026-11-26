@@ -1,0 +1,75 @@
+{% load formatting %}<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ t.receipt }} {{ order.number }}</title>
+<style>
+  :root { color-scheme: only light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f4f4; font-family: "Segoe UI", Arial, sans-serif; color: #111; }
+  .receipt { width: 80mm; margin: 16px auto; background: #fff; padding: 14px 12px; font-size: 12px; line-height: 1.45; }
+  h1 { font-size: 16px; margin: 0; text-align: center; letter-spacing: .4px; }
+  .sub { text-align: center; font-size: 11px; color: #444; margin: 2px 0; }
+  .meta { display: flex; justify-content: space-between; margin: 8px 0; font-size: 11px; }
+  hr { border: 0; border-top: 1px dashed #999; margin: 8px 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; font-size: 11px; padding: 3px 0; vertical-align: top; }
+  th { color: #666; font-weight: 600; }
+  td.qty, th.qty { text-align: center; width: 34px; }
+  td.sum, th.sum { text-align: right; white-space: nowrap; }
+  .totals div { display: flex; justify-content: space-between; padding: 2px 0; }
+  .totals .grand { font-size: 15px; font-weight: 800; border-top: 1px solid #111; margin-top: 4px; padding-top: 5px; }
+  .footer { text-align: center; margin-top: 10px; font-size: 11px; }
+  .actions { text-align: center; margin: 12px auto 24px; }
+  .actions button { padding: 9px 22px; border: 0; border-radius: 8px; background: #1f6f5c; color: #fff; font-weight: 600; cursor: pointer; }
+  @media print { body { background: #fff; } .receipt { margin: 0; width: auto; padding: 0; } .actions { display: none; } }
+</style>
+</head>
+<body>
+<div class="receipt">
+  <h1>{{ settings.name }}</h1>
+  {% if settings.address %}<div class="sub">{{ settings.address }}</div>{% endif %}
+  {% if settings.phone %}<div class="sub">{{ settings.phone }}</div>{% endif %}
+  <hr>
+  <div class="meta"><span>{{ t.order }}: <b>#{{ order.number }}</b></span><span>{{ printed_at|date:"d.m.Y H:i" }}</span></div>
+  <div class="meta">
+    <span>{{ t.date }}: {{ order.created_at|date:"d.m.Y H:i" }}</span>
+    <span>{% if order.table %}{{ t.table }}: {{ order.table.number }}{% else %}{{ order.get_type_display }}{% endif %}</span>
+  </div>
+  {% if order.waiter %}<div class="meta"><span>{{ t.waiter }}: {{ order.waiter.display_name }}</span></div>{% endif %}
+  {% if order.customer_name %}<div class="meta"><span>{{ order.customer_name }}{% if order.phone %} · {{ order.phone }}{% endif %}</span></div>{% endif %}
+  <hr>
+  <table>
+    <thead><tr><th>{{ t.order }}</th><th class="qty">#</th><th class="sum">{{ t.total }}</th></tr></thead>
+    <tbody>
+    {% for item in items %}
+      <tr>
+        <td>{{ item.name }}{% if item.note %}<br><small>— {{ item.note }}</small>{% endif %}</td>
+        <td class="qty">{{ item.quantity }}</td>
+        <td class="sum">{{ item.line_total|space_money }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <hr>
+  <div class="totals">
+    <div><span>Subtotal</span><span>{{ order.subtotal|space_money }}</span></div>
+    {% if order.discount_amount or order.discount_percent %}<div><span>Discount</span><span>-{{ order.discount_amount|space_money }}</span></div>{% endif %}
+    {% if order.service_fee %}<div><span>{{ t.service }}</span><span>{{ order.service_fee|space_money }}</span></div>{% endif %}
+    {% if order.delivery_fee %}<div><span>{{ t.delivery }}</span><span>{{ order.delivery_fee|space_money }}</span></div>{% endif %}
+    <div><span>{{ t.tax }} {{ settings.tax_percent }}%</span><span>{{ order.total|space_money }}</span></div>
+    <div class="grand"><span>{{ t.total }}</span><span>{{ order.total|space_money }} {{ settings.currency }}</span></div>
+  </div>
+  <hr>
+  {% for payment in payments %}
+    <div class="totals"><div><span>{% if payment.method == 'cash' %}{{ t.cash }}{% else %}{{ t.card }}{% endif %}</span><span>{{ payment.amount|space_money }}</span></div></div>
+  {% empty %}
+    <div class="totals"><div><span>{{ t.paid }}</span><span>0</span></div></div>
+  {% endfor %}
+  <div class="footer">{{ settings.receipt_footer|default:t.thank_you }}</div>
+  <div class="footer">restoran3d</div>
+</div>
+<div class="actions"><button onclick="window.print()">Print</button></div>
+</body>
+</html>

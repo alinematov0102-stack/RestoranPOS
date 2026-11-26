@@ -1,0 +1,13 @@
+{
+  "name": "restoran3d-smoke",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Live integration checks against a running Restoran3D backend",
+  "scripts": {
+    "smoke": "node smoke-test.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
