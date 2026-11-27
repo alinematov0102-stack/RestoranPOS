@@ -4,7 +4,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 
 const root = ref(null)
-const dust = Array.from({ length: 18 }, (_, i) => ({
+const dust = Array.from({ length: 22 }, (_, i) => ({
   left: (i * 53) % 100,
   size: 3 + (i % 4) * 2,
   delay: -(i * 1.9),
@@ -61,8 +61,14 @@ onUnmounted(() => {
     <i class="atmo-orb o1"></i>
     <i class="atmo-orb o2"></i>
     <i class="atmo-orb o3"></i>
+    <i class="atmo-wine w1"></i>
+    <i class="atmo-arch a1"></i>
+    <i class="atmo-arch a2"></i>
     <i class="atmo-ring r1"></i>
     <i class="atmo-ring r2"></i>
+    <i class="atmo-steam s1"></i>
+    <i class="atmo-steam s2"></i>
+    <i class="atmo-steam s3"></i>
     <i
       v-for="(d, i) in dust"
       :key="i"
