@@ -495,22 +495,10 @@ class PublicReservationSerializer(ReservationSerializer):
 class OrderItemSerializer(serializers.ModelSerializer):
     line_total = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     image_url = serializers.SerializerMethodField()
-    external_image_url = serializers.URLField(required=False, allow_blank=True)
 
     class Meta:
         model = OrderItem
         fields = ["id", "product", "name", "price", "quantity", "note", "line_total", "image_url"]
-
-    def validate_image(self, value):
-        if not value:
-            return value
-        content_type = getattr(value, "content_type", "")
-        allowed = {"image/jpeg", "image/png", "image/webp", "image/gif"}
-        if content_type and content_type not in allowed:
-            raise serializers.ValidationError("Rasm JPG, PNG, WEBP yoki GIF formatida bo'lishi kerak.")
-        if value.size > 8 * 1024 * 1024:
-            raise serializers.ValidationError("Rasm hajmi 8 MB dan oshmasligi kerak.")
-        return value
 
     def get_image_url(self, obj):
         if not obj.product or not obj.product.image:

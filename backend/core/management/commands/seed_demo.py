@@ -393,15 +393,27 @@ class Command(BaseCommand):
     def _apply_media(self, product):
         slug = _slug(product.name_en or product.name_uz)
         image_name = getattr(product.image, "name", "") or ""
-        if not image_name or "demo-" in image_name:
+        if not image_name or ("demo-" in image_name and not self._file_exists(product.image)):
+            if product.image:
+                product.image.delete(save=False)
             product.image.save(f"demo-{slug}.png", ContentFile(dish_png(product.name_uz)), save=False)
         if product.name_uz in DISPLAY_DISHES:
             model_name = getattr(product.model_3d, "name", "") or ""
-            if not model_name or "demo-" in model_name or not self._valid_glb(product):
+            missing = bool(model_name) and not self._file_exists(product.model_3d)
+            if not model_name or missing or ("demo-" in model_name and not self._valid_glb(product)):
                 if product.model_3d:
                     product.model_3d.delete(save=False)
                 product.model_3d.save(f"demo-{slug}.glb", ContentFile(dish_glb(product.name_uz)), save=False)
         product.save()
+
+    @staticmethod
+    def _file_exists(field):
+        if not field:
+            return False
+        try:
+            return field.storage.exists(field.name)
+        except Exception:
+            return False
 
     @staticmethod
     def _valid_glb(product):
