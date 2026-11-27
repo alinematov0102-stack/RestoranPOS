@@ -8,6 +8,7 @@ import { dateTime } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ModalDialog from '@/components/ModalDialog.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import PasswordField from '@/components/PasswordField.vue'
 import i18n from '@/i18n'
 
 const auth = useAuthStore()
@@ -223,7 +224,7 @@ onMounted(load)
         </div>
         <div class="field">
           <label class="label">{{ $t('staff.password') }}</label>
-          <input v-model="editing.password" type="password" class="input" :placeholder="$t('staff.passwordHint')" autocomplete="new-password" />
+          <PasswordField v-model="editing.password" :placeholder="$t('staff.passwordHint')" autocomplete="new-password" />
         </div>
         <label class="switch">
           <input v-model="editing.is_active" type="checkbox" />
@@ -239,7 +240,7 @@ onMounted(load)
     <ModalDialog v-if="passwordModal" :title="$t('staff.resetPassword')" size="sm" @close="passwordModal = false">
       <div class="field">
         <label class="label">{{ $t('staff.newPassword') }}</label>
-        <input v-model="newPassword" type="password" class="input" autocomplete="new-password" />
+        <PasswordField v-model="newPassword" autocomplete="new-password" />
         <span class="hint">{{ $t('staff.passwordHint') }}</span>
       </div>
       <template #footer>

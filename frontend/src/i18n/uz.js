@@ -34,6 +34,8 @@ export default {
     password: "Parol",
     language: "Til",
     theme: "Mavzu",
+    showPassword: "Parolni ko‘rsatish",
+    hidePassword: "Parolni yashirish",
     dark: "Tungi",
     light: "Kunduzgi",
     apply: "Qo‘llash",

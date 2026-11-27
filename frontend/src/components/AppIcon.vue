@@ -129,6 +129,15 @@ const props = defineProps({
       <circle cx="9" cy="20" r="1.4" /><circle cx="18" cy="20" r="1.4" />
       <path d="M2 3h3l2.4 11.2a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.6L21 7H6" />
     </template>
+    <template v-else-if="props.name === 'eye'">
+      <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
+      <circle cx="12" cy="12" r="2.8" />
+    </template>
+    <template v-else-if="props.name === 'eye-off'">
+      <path d="M2 2l20 20" />
+      <path d="M10 5.8A10.4 10.4 0 0 1 12 5.5c6.4 0 10 6.5 10 6.5a18 18 0 0 1-3.2 4M6.2 7.9A17.6 17.6 0 0 0 2 12s3.6 6.5 10 6.5a10 10 0 0 0 4.2-.9" />
+      <path d="M9.9 9.9a2.9 2.9 0 0 0 4.1 4.1" />
+    </template>
     <template v-else>
       <circle cx="12" cy="12" r="9" />
     </template>

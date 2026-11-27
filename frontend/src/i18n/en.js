@@ -34,6 +34,8 @@ export default {
     password: "Password",
     language: "Language",
     theme: "Theme",
+    showPassword: "Show password",
+    hidePassword: "Hide password",
     dark: "Dark",
     light: "Light",
     apply: "Apply",

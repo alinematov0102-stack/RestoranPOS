@@ -6,6 +6,7 @@ import { useUiStore } from '@/stores/ui'
 import { errorKey } from '@/api/http'
 import { publicApi } from '@/api'
 import AppIcon from '@/components/AppIcon.vue'
+import PasswordField from '@/components/PasswordField.vue'
 import { onMounted } from 'vue'
 import i18n from '@/i18n'
 
@@ -97,7 +98,7 @@ function setLang(lang) {
         </div>
         <div class="field" style="margin-bottom: 18px">
           <label class="label" for="login-password">{{ $t('login.password') }}</label>
-          <input id="login-password" v-model="password" type="password" class="input" autocomplete="current-password" required />
+          <PasswordField id="login-password" v-model="password" autocomplete="current-password" required />
         </div>
 
         <button type="submit" class="btn btn-primary btn-block" :disabled="submitting">

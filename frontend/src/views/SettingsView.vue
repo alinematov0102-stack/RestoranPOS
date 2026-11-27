@@ -6,6 +6,7 @@ import { systemApi, authApi } from '@/api'
 import { errorKey } from '@/api/http'
 import PageHeader from '@/components/PageHeader.vue'
 import AppIcon from '@/components/AppIcon.vue'
+import PasswordField from '@/components/PasswordField.vue'
 import i18n from '@/i18n'
 
 const auth = useAuthStore()
@@ -270,11 +271,11 @@ onMounted(load)
             <div class="grid" style="gap: 12px">
               <div class="field">
                 <label class="label">{{ $t('settings.currentPassword') }}</label>
-                <input v-model="password.current_password" type="password" class="input" autocomplete="current-password" />
+                <PasswordField v-model="password.current_password" autocomplete="current-password" />
               </div>
               <div class="field">
                 <label class="label">{{ $t('settings.newPassword') }}</label>
-                <input v-model="password.new_password" type="password" class="input" autocomplete="new-password" />
+                <PasswordField v-model="password.new_password" autocomplete="new-password" />
               </div>
               <button class="btn btn-secondary" type="button" :disabled="savingPassword" @click="savePassword">
                 <AppIcon name="settings" :size="16" /> {{ $t('settings.changePassword') }}
