@@ -4,6 +4,7 @@ import { useUiStore } from '@/stores/ui'
 import { useRealtimeStore } from '@/stores/realtime'
 import { kitchenApi, orderApi } from '@/api'
 import { errorKey } from '@/api/http'
+import { autoPrint, markPrinted } from '@/utils/print'
 import PageHeader from '@/components/PageHeader.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -18,10 +19,27 @@ const t = (key) => i18n.global.t(key)
 
 const newCount = computed(() => orders.value.filter((order) => order.status === 'new').length)
 
+// Every new order gets a kitchen ticket sent to the printer. Orders that were
+// already on screen when the page opened are only marked, never reprinted.
+let ticketsPrimed = false
+
+async function printNewTickets() {
+  const fresh = orders.value.filter((order) => order.status === 'new')
+  if (!ticketsPrimed) {
+    fresh.forEach((order) => markPrinted('kitchen', order.id))
+    ticketsPrimed = true
+    return
+  }
+  for (const order of fresh) {
+    await autoPrint('kitchen', order.id, () => orderApi.ticketBlob(order.id, ui.lang))
+  }
+}
+
 async function load() {
   try {
     const { data } = await kitchenApi.queue()
     orders.value = data.results || data
+    await printNewTickets()
   } catch (error) {
     ui.toast(t(errorKey(error)), 'error')
   } finally {

@@ -5,6 +5,7 @@ import { useUiStore } from '@/stores/ui'
 import { useRealtimeStore } from '@/stores/realtime'
 import { orderApi } from '@/api'
 import { errorKey } from '@/api/http'
+import { autoPrint, markPrinted } from '@/utils/print'
 import { money, dateTime, todayISO, debounce } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ModalDialog from '@/components/ModalDialog.vue'
@@ -46,6 +47,22 @@ const canPay = computed(() => auth.hasModule('finance'))
 const canManage = computed(() => ['admin', 'manager'].includes(auth.role))
 const statuses = ['new', 'accepted', 'preparing', 'ready', 'delivering', 'completed', 'cancelled']
 const change = computed(() => Math.max(0, Number(received.value || 0) - Number(selected.value?.total || 0)))
+// Customer orders (QR menu, website, mobile app) print a receipt automatically;
+// staff-created POS orders print only when the cashier asks for it.
+const CUSTOMER_SOURCES = ['qr', 'web', 'mobile']
+let receiptsPrimed = false
+
+async function printCustomerReceipts() {
+  const fresh = orders.value.filter((order) => CUSTOMER_SOURCES.includes(order.source))
+  if (!receiptsPrimed) {
+    fresh.forEach((order) => markPrinted('receipt', order.id))
+    receiptsPrimed = true
+    return
+  }
+  for (const order of fresh) {
+    await autoPrint('receipt', order.id, () => orderApi.receiptBlob(order.id, ui.lang))
+  }
+}
 
 async function load() {
   loading.value = true
@@ -59,6 +76,7 @@ async function load() {
     const { data } = await orderApi.list(params)
     orders.value = data.results || []
     count.value = data.count ?? orders.value.length
+    await printCustomerReceipts()
   } catch (error) {
     ui.toast(t(errorKey(error)), 'error')
   } finally {

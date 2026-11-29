@@ -307,6 +307,11 @@ class ProductSerializer(LocalizedNameMixin, serializers.ModelSerializer):
     def create(self, validated_data):
         validated_data.pop("remove_model_3d", None)
         validated_data.pop("remove_image", None)
+        # DRF reads a boolean that is absent from a multipart form as False, so a
+        # product created from FormData (the admin panel always sends FormData)
+        # would be saved archived and vanish from the product list.
+        if "is_active" not in (self.initial_data or {}):
+            validated_data["is_active"] = True
         if validated_data.get("image"):
             validated_data["external_image_url"] = ""
         recipe = self._take_recipe(validated_data, default=[])

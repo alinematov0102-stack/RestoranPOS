@@ -1,0 +1,46 @@
+{% load formatting %}<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ t.order }} {{ order.number }}</title>
+<style>
+  :root { color-scheme: only light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; font-family: "Segoe UI", Arial, sans-serif; color: #000; }
+  .ticket { width: 80mm; margin: 0 auto; padding: 6mm 5mm; }
+  .num { font-size: 30px; font-weight: 800; text-align: center; letter-spacing: 1px; }
+  .meta { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin: 4px 0; }
+  hr { border: 0; border-top: 1px dashed #000; margin: 8px 0; }
+  .item { display: flex; gap: 8px; padding: 5px 0; border-bottom: 1px dotted #bbb; font-size: 15px; font-weight: 700; }
+  .item .qty { min-width: 34px; font-size: 18px; }
+  .item .note { font-size: 12px; font-weight: 500; font-style: italic; }
+  .note-box { margin-top: 8px; padding: 6px; border: 1px solid #000; font-size: 13px; font-weight: 700; }
+  .foot { text-align: center; margin-top: 10px; font-size: 12px; color: #333; }
+  .actions { text-align: center; margin: 12px auto 24px; }
+  .actions button { padding: 9px 22px; border: 0; border-radius: 8px; background: #1f6f5c; color: #fff; font-weight: 600; cursor: pointer; }
+  @media print { .actions { display: none; } }
+</style>
+</head>
+<body>
+<div class="ticket">
+  <div class="num">#{{ order.number }}</div>
+  <div class="meta">
+    <span>{% if order.table %}{{ t.table }}: {{ order.table.number }}{% else %}{{ order.get_type_display }}{% endif %}</span>
+    <span>{{ order.created_at|date:"H:i" }}</span>
+  </div>
+  {% if order.waiter %}<div class="meta"><span>{{ t.waiter }}: {{ order.waiter.display_name }}</span></div>{% endif %}
+  {% if order.customer_name %}<div class="meta"><span>{{ order.customer_name }}</span></div>{% endif %}
+  <hr>
+  {% for item in items %}
+    <div class="item">
+      <span class="qty">{{ item.quantity }}×</span>
+      <span>{{ item.name }}{% if item.note %}<br><span class="note">— {{ item.note }}</span>{% endif %}</span>
+    </div>
+  {% endfor %}
+  {% if order.note %}<div class="note-box">{{ order.note }}</div>{% endif %}
+  <div class="foot">{{ printed_at|date:"d.m.Y H:i" }}</div>
+</div>
+<div class="actions"><button onclick="window.print()">Print</button></div>
+</body>
+</html>

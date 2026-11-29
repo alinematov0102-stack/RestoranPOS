@@ -189,6 +189,26 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
         response["Content-Type"] = "text/html; charset=utf-8"
         return response
 
+    @action(detail=True, methods=["get"])
+    def ticket(self, request, pk=None):
+        """Kitchen ticket: no prices, large enough to read from the pass."""
+        order = self._reload(pk)
+        lang = request.query_params.get("lang", "uz")
+        response = render(
+            request,
+            "ticket.html",
+            {
+                "order": order,
+                "t": labels_for(lang),
+                "lang": lang,
+                "printed_at": timezone.localtime(),
+                "items": order.items.all(),
+            },
+        )
+        response["Cache-Control"] = "no-store"
+        response["Content-Type"] = "text/html; charset=utf-8"
+        return response
+
 
 class KitchenQueueView(APIView):
     permission_classes = [IsAuthenticated, ModulePermission]

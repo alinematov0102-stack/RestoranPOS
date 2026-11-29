@@ -41,6 +41,7 @@ export const orderApi = {
   pay: (id, payload) => http.post(`/orders/${id}/pay/`, payload),
   refund: (id, reason) => http.post(`/orders/${id}/refund/`, { reason }),
   receiptBlob: (id, lang) => http.get(`/orders/${id}/receipt/`, { params: { lang }, responseType: 'blob' }),
+  ticketBlob: (id, lang) => http.get(`/orders/${id}/ticket/`, { params: { lang }, responseType: 'blob' }),
 }
 
 export const kitchenApi = {
