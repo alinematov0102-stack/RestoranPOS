@@ -1545,6 +1545,70 @@ table.data tbody tr:hover {
 .product-card:disabled {
     opacity: 0.55;
 }
+.product-card {
+    position: relative;
+    cursor: pointer;
+}
+.product-card.is-off {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+.product-card.is-selected {
+    border-color: var(--primary);
+    box-shadow: 0 10px 24px -14px rgba(var(--primary-rgb), 0.75);
+}
+.thumb-qty {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(6px);
+    animation: qtyIn 0.16s ease-out;
+}
+.thumb-qty button {
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.12s;
+}
+.thumb-qty button:hover {
+    background: var(--primary);
+    color: var(--on-primary);
+}
+.thumb-qty span {
+    min-width: 22px;
+    text-align: center;
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+@keyframes qtyIn {
+    from {
+        opacity: 0;
+        transform: scale(0.85);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
 .product-thumb {
     height: 92px;
     background: var(--surface-3);
@@ -2952,6 +3016,47 @@ html {
     -webkit-box-orient: vertical;
     overflow: hidden;
     min-height: 38px;
+}
+.food-qty {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-3);
+    animation: qtyIn 0.16s ease-out;
+}
+.food-qty button {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+        background 0.12s,
+        color 0.12s,
+        border-color 0.12s;
+}
+.food-qty button:hover {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+}
+.food-qty span {
+    min-width: 30px;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
 }
 .food-card .price {
     font-weight: 800;

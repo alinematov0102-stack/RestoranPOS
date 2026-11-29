@@ -5,6 +5,7 @@ import { useUiStore } from '@/stores/ui'
 import { menuApi, orderApi, tableApi } from '@/api'
 import { errorKey } from '@/api/http'
 import { money, number, uuid, debounce } from '@/utils/format'
+import { printBlob } from '@/utils/print'
 import PageHeader from '@/components/PageHeader.vue'
 import ModalDialog from '@/components/ModalDialog.vue'
 import AppIcon from '@/components/AppIcon.vue'
@@ -77,16 +78,28 @@ function productName(product) {
   return product.names?.[ui.lang] || product.names?.uz || product.name
 }
 
+function changeQuantity(product, delta) {
+  const row = cart.value.find((item) => item.id === product.id)
+  if (!row) {
+    if (delta > 0 && product.is_available) cart.value.push({ id: product.id, quantity: 1, note: '' })
+    return
+  }
+  row.quantity += delta
+  if (row.quantity <= 0) cart.value = cart.value.filter((item) => item.id !== product.id)
+}
+
 function addToCart(product) {
   if (!product.is_available) return
-  const row = cart.value.find((item) => item.id === product.id)
-  if (row) row.quantity += 1
-  else cart.value.push({ id: product.id, quantity: 1, note: '' })
+  changeQuantity(product, 1)
+}
+
+function quantityOf(productId) {
+  const row = cart.value.find((item) => item.id === productId)
+  return row ? row.quantity : 0
 }
 
 function increment(row, delta) {
-  row.quantity += delta
-  if (row.quantity <= 0) cart.value = cart.value.filter((item) => item.id !== row.id)
+  changeQuantity(row.product, delta)
 }
 
 function removeRow(row) {
@@ -247,15 +260,10 @@ async function submitPay() {
 
 async function printReceipt() {
   if (!lastOrder.value) return
-  const win = window.open('', '_blank')
   try {
     const { data } = await orderApi.receiptBlob(lastOrder.value.id, ui.lang)
-    const url = URL.createObjectURL(data)
-    if (win) win.location.href = url
-    else window.location.href = url
-    setTimeout(() => URL.revokeObjectURL(url), 60000)
+    printBlob(data)
   } catch (error) {
-    if (win) win.close()
     ui.toast(t(errorKey(error)), 'error')
   }
 }
@@ -320,24 +328,33 @@ onMounted(load)
           <strong>{{ $t('pos.noProducts') }}</strong>
         </div>
         <div v-else class="product-grid">
-          <button
+          <div
             v-for="product in filteredProducts"
             :key="product.id"
-            type="button"
             class="product-card"
-            :disabled="!product.is_available"
+            :class="{ 'is-off': !product.is_available, 'is-selected': quantityOf(product.id) > 0 }"
+            role="button"
+            :tabindex="product.is_available ? 0 : -1"
+            :aria-label="productName(product)"
             @click="addToCart(product)"
+            @keydown.enter.prevent="addToCart(product)"
+            @keydown.space.prevent="addToCart(product)"
           >
             <div class="product-thumb">
               <img v-if="product.image_url" :src="product.image_url" :alt="productName(product)" loading="lazy" />
               <span v-else>{{ productName(product).slice(0, 2).toUpperCase() }}</span>
+              <div v-if="quantityOf(product.id)" class="thumb-qty" @click.stop>
+                <button type="button" aria-label="−" @click.stop="changeQuantity(product, -1)">−</button>
+                <span>{{ quantityOf(product.id) }}</span>
+                <button type="button" aria-label="+" @click.stop="changeQuantity(product, 1)">+</button>
+              </div>
             </div>
             <div class="product-info">
               <span class="product-cat">{{ categories.find((c) => c.id === product.category)?.name || '' }}</span>
               <span class="product-name">{{ productName(product) }}</span>
               <span class="product-price">{{ money(product.price, currency, ui.lang) }}</span>
             </div>
-          </button>
+          </div>
         </div>
       </section>
 

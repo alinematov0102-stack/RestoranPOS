@@ -83,16 +83,28 @@ const headerSubtitle = computed(() => {
   return parts.join(' · ')
 })
 
+function changeQuantity(product, delta) {
+  const row = cart.value.find((item) => item.id === product.id)
+  if (!row) {
+    if (delta > 0 && product.is_available) cart.value.push({ id: product.id, quantity: 1 })
+    return
+  }
+  row.quantity += delta
+  if (row.quantity <= 0) cart.value = cart.value.filter((item) => item.id !== product.id)
+}
+
 function add(product) {
   if (!product.is_available) return
-  const row = cart.value.find((item) => item.id === product.id)
-  if (row) row.quantity += 1
-  else cart.value.push({ id: product.id, quantity: 1 })
+  changeQuantity(product, 1)
+}
+
+function quantityOf(productId) {
+  const row = cart.value.find((item) => item.id === productId)
+  return row ? row.quantity : 0
 }
 
 function increment(row, delta) {
-  row.quantity += delta
-  if (row.quantity <= 0) cart.value = cart.value.filter((item) => item.id !== row.id)
+  changeQuantity(row.product, delta)
 }
 
 function saveCart() {
@@ -379,7 +391,18 @@ onUnmounted(() => {
                 <h3>{{ product.name }}</h3>
                 <p>{{ product.description }}</p>
                 <span class="price">{{ money(product.price, currency, ui.lang) }}</span>
-                <button type="button" class="btn btn-primary" :disabled="!product.is_available" @click="add(product)">
+                <div v-if="quantityOf(product.id)" class="food-qty">
+                  <button type="button" :aria-label="'−'" @click="changeQuantity(product, -1)">−</button>
+                  <span>{{ quantityOf(product.id) }}</span>
+                  <button type="button" :aria-label="'+'" @click="changeQuantity(product, 1)">+</button>
+                </div>
+                <button
+                  v-else
+                  type="button"
+                  class="btn btn-primary"
+                  :disabled="!product.is_available"
+                  @click="add(product)"
+                >
                   <AppIcon name="plus" :size="14" /> {{ product.is_available ? $t('public.addToCart') : $t('public.unavailable') }}
                 </button>
               </div>

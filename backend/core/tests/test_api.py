@@ -286,6 +286,50 @@ class PosOrderTests(BaseAPITest):
 
 
 class CatalogTests(BaseAPITest):
+    def test_create_product_from_multipart_form_is_active(self):
+        """Regression: the admin panel always posts FormData and never sends
+        `is_active`. DRF reads an absent boolean in a multipart form as False,
+        so new products were saved archived and disappeared from the list."""
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        self.as_user(self.manager)
+        png = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01"
+            b"\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        response = self.client.post(
+            "/api/products/",
+            {
+                "name_uz": "Manti",
+                "name_ru": "Манты",
+                "price": "28000",
+                "category": self.category.id,
+                "is_available": "true",
+                "prep_minutes": "15",
+                "recipe_json": "[]",
+                "image": SimpleUploadedFile("manti.png", png, content_type="image/png"),
+            },
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(response.data["is_active"])
+        product = Product.objects.get(pk=response.data["id"])
+        self.assertTrue(product.is_active)
+        listing = self.client.get("/api/products/")
+        self.assertEqual(listing.status_code, 200)
+        self.assertIn(product.id, [row["id"] for row in listing.data["results"]])
+
+    def test_create_product_multipart_respects_explicit_inactive(self):
+        self.as_user(self.manager)
+        response = self.client.post(
+            "/api/products/",
+            {"name_uz": "Arxiv", "price": "1000", "category": self.category.id, "is_active": "false"},
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertFalse(response.data["is_active"])
+
     def test_localized_product_name(self):
         self.as_user(self.waiter)
         response = self.client.get("/api/products/?lang=ru")
