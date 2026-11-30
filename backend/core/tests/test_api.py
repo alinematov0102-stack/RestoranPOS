@@ -750,3 +750,71 @@ class LegacyImportHelperTests(BaseAPITest):
             self.assertEqual(photo, "products/legacy-7-p.jpg")
             self.assertEqual(Command.copy_legacy_file(base, "evil.exe", ("models",), out, 7, "models", suffix=".glb"), "")
             self.assertEqual(Command.copy_legacy_file(base, "", ("models",), out, 7, "models"), "")
+
+
+class SalaryTests(BaseAPITest):
+    def setUp(self):
+        super().setUp()
+        self.waiter.salary_type = "monthly"
+        self.waiter.salary_amount = Decimal("3000000")
+        self.waiter.save(update_fields=["salary_type", "salary_amount"])
+
+    def pay(self, actor, **overrides):
+        self.as_user(actor)
+        payload = {
+            "employee": self.waiter.id,
+            "salary_kind": "monthly",
+            "amount": "3000000",
+            "occurred_on": timezone.localdate().isoformat(),
+        }
+        payload.update(overrides)
+        return self.client.post("/api/reports/salaries/", payload, format="json")
+
+    def test_manager_records_salary_payment_as_expense(self):
+        response = self.pay(self.manager)
+        self.assertEqual(response.status_code, 201, response.data)
+        transaction = Transaction.objects.get(pk=response.data["id"])
+        self.assertEqual(transaction.type, Transaction.Type.EXPENSE)
+        self.assertEqual(transaction.category, "salary")
+        self.assertEqual(transaction.employee_id, self.waiter.id)
+        self.assertEqual(transaction.salary_kind, "monthly")
+        self.assertEqual(transaction.amount, Decimal("3000000"))
+
+    def test_salary_summary_lists_staff_and_totals(self):
+        self.pay(self.admin, salary_kind="daily", amount="500000")
+        self.as_user(self.admin)
+        response = self.client.get("/api/reports/salaries/")
+        self.assertEqual(response.status_code, 200)
+        row = next(item for item in response.data["staff"] if item["id"] == self.waiter.id)
+        self.assertEqual(Decimal(row["paid"]), Decimal("500000"))
+        self.assertEqual(row["salary_type"], "monthly")
+        self.assertEqual(Decimal(response.data["totals"]["by_kind"]["daily"]), Decimal("500000"))
+        self.assertEqual(len(response.data["payments"]), 1)
+
+    def test_salary_rejects_invalid_amount(self):
+        response = self.pay(self.admin, amount="0")
+        self.assertEqual(response.status_code, 400)
+
+    def test_waiter_cannot_manage_salaries(self):
+        self.as_user(self.waiter)
+        self.assertEqual(self.client.get("/api/reports/salaries/").status_code, 403)
+        self.assertEqual(self.pay(self.waiter).status_code, 403)
+
+    def test_admin_deletes_salary_payment(self):
+        payment_id = self.pay(self.admin).data["id"]
+        self.as_user(self.admin)
+        response = self.client.delete(f"/api/reports/salaries/{payment_id}/")
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Transaction.objects.filter(pk=payment_id).exists())
+
+    def test_staff_update_stores_salary_rate(self):
+        self.as_user(self.admin)
+        response = self.client.patch(
+            f"/api/staff/{self.cashier.id}/",
+            {"salary_type": "weekly", "salary_amount": "1200000"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.cashier.refresh_from_db()
+        self.assertEqual(self.cashier.salary_type, "weekly")
+        self.assertEqual(self.cashier.salary_amount, Decimal("1200000"))

@@ -94,6 +94,9 @@ export const reportApi = {
   exportUrl: (params) => http.get('/reports/export/', { params, responseType: 'blob' }),
   exportPdf: (params) =>
     http.get('/reports/export/', { params: { ...params, filetype: 'pdf' }, responseType: 'blob' }),
+  salaries: (params) => http.get('/reports/salaries/', { params }),
+  paySalary: (payload) => http.post('/reports/salaries/', payload),
+  removeSalary: (id) => http.delete(`/reports/salaries/${id}/`),
 }
 
 export const systemApi = {

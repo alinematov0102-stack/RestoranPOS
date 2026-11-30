@@ -15,6 +15,12 @@ class Role(models.TextChoices):
     KITCHEN = "kitchen", "Kitchen"
 
 
+class SalaryType(models.TextChoices):
+    DAILY = "daily", "Daily"
+    WEEKLY = "weekly", "Weekly"
+    MONTHLY = "monthly", "Monthly"
+
+
 class User(AbstractUser):
     """Staff account. Username is the login, role drives server-side access."""
 
@@ -22,6 +28,8 @@ class User(AbstractUser):
     full_name = models.CharField(max_length=150, blank=True)
     phone = models.CharField(max_length=30, blank=True)
     language = models.CharField(max_length=5, default="uz")
+    salary_type = models.CharField(max_length=10, choices=SalaryType.choices, default=SalaryType.MONTHLY)
+    salary_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     extra_modules = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -355,6 +363,10 @@ class Transaction(models.Model):
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     category = models.CharField(max_length=60, blank=True)
     description = models.CharField(max_length=255, blank=True)
+    employee = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="salary_payments"
+    )
+    salary_kind = models.CharField(max_length=10, choices=SalaryType.choices, blank=True)
     order = models.ForeignKey(Order, on_delete=models.SET_NULL, null=True, blank=True, related_name="transactions")
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
     occurred_on = models.DateField(default=timezone.localdate, db_index=True)

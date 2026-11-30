@@ -11,8 +11,22 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ..models import Customer, Ingredient, Order, OrderItem, Payment, RestaurantTable, Role, Transaction
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from ..models import (
+    Customer,
+    Ingredient,
+    Order,
+    OrderItem,
+    Payment,
+    RestaurantTable,
+    Role,
+    SalaryType,
+    Transaction,
+    User,
+)
 from ..permissions import ModulePermission
+from ..utils import audit
 
 ZERO = Decimal("0")
 MONEY = DecimalField(max_digits=14, decimal_places=2)
@@ -528,3 +542,126 @@ class ReportExportView(APIView):
 
         document.build(story)
         return response
+
+
+class SalaryView(APIView):
+    """Staff salaries: configured rate (daily/weekly/monthly) and payments.
+
+    Every salary payment is booked as an expense transaction, so it lands in
+    finance and sales reports automatically.
+    """
+
+    module = "reports"
+    permission_classes = [IsAuthenticated, ModulePermission]
+
+    def get(self, request):
+        date_from, date_to = date_range(request)
+        payments = Transaction.objects.filter(
+            employee__isnull=False, occurred_on__gte=date_from, occurred_on__lte=date_to
+        ).select_related("employee")
+        paid_by_employee = {
+            row["employee"]: row["total"]
+            for row in payments.values("employee").annotate(total=money_sum("amount"))
+        }
+        by_kind = {kind: ZERO for kind in SalaryType.values}
+        for row in payments.values("salary_kind").annotate(total=money_sum("amount")):
+            if row["salary_kind"] in by_kind:
+                by_kind[row["salary_kind"]] = row["total"]
+        total_paid = sum(paid_by_employee.values(), ZERO)
+        staff = User.objects.filter(is_active=True).order_by("role", "full_name", "username")
+        return Response(
+            {
+                "date_from": date_from,
+                "date_to": date_to,
+                "staff": [
+                    {
+                        "id": user.id,
+                        "name": user.display_name,
+                        "username": user.username,
+                        "role": user.role,
+                        "salary_type": user.salary_type,
+                        "salary_amount": str(user.salary_amount),
+                        "paid": str(paid_by_employee.get(user.id, ZERO)),
+                    }
+                    for user in staff
+                ],
+                "totals": {
+                    "paid": str(total_paid),
+                    "count": payments.count(),
+                    "by_kind": {kind: str(value) for kind, value in by_kind.items()},
+                },
+                "payments": [
+                    {
+                        "id": row.id,
+                        "employee": row.employee_id,
+                        "employee_name": row.employee.display_name if row.employee else "",
+                        "salary_kind": row.salary_kind,
+                        "amount": str(row.amount),
+                        "description": row.description,
+                        "occurred_on": row.occurred_on.isoformat(),
+                        "created_at": row.created_at.isoformat(),
+                    }
+                    for row in payments.order_by("-occurred_on", "-id")[:200]
+                ],
+            }
+        )
+
+    def post(self, request):
+        if request.user.role not in (Role.ADMIN, Role.MANAGER):
+            raise PermissionDenied("Only managers and admins can record salary payments.")
+        employee = User.objects.filter(pk=request.data.get("employee")).first()
+        if not employee:
+            raise ValidationError({"employee": "Select a staff member."})
+        try:
+            amount = Decimal(str(request.data.get("amount") or "0"))
+        except Exception:
+            raise ValidationError({"amount": "Enter a valid amount."})
+        if amount <= 0:
+            raise ValidationError({"amount": "Amount must be greater than zero."})
+        kind = request.data.get("salary_kind") or employee.salary_type
+        if kind not in SalaryType.values:
+            raise ValidationError({"salary_kind": "Unknown salary period."})
+        occurred_on = parse_date(str(request.data.get("occurred_on") or "")) or timezone.localdate()
+        note = (request.data.get("description") or "").strip()
+        labels = {"daily": "kunlik maosh", "weekly": "haftalik maosh", "monthly": "oylik maosh"}
+        transaction = Transaction.objects.create(
+            type=Transaction.Type.EXPENSE,
+            amount=amount,
+            category="salary",
+            salary_kind=kind,
+            employee=employee,
+            description=note or f"{employee.display_name} — {labels[kind]}",
+            created_by=request.user,
+            occurred_on=occurred_on,
+        )
+        audit(
+            request.user,
+            "staff.salary_paid",
+            "Transaction",
+            transaction.id,
+            {"employee": employee.id, "amount": str(amount), "kind": kind},
+            request,
+        )
+        return Response({"id": transaction.id, "amount": str(transaction.amount)}, status=201)
+
+
+class SalaryDetailView(APIView):
+    module = "reports"
+    permission_classes = [IsAuthenticated, ModulePermission]
+
+    def delete(self, request, pk):
+        if request.user.role not in (Role.ADMIN, Role.MANAGER):
+            raise PermissionDenied("Only managers and admins can delete salary payments.")
+        payment = Transaction.objects.filter(pk=pk, employee__isnull=False).first()
+        if not payment:
+            raise ValidationError({"detail": "Salary payment not found."})
+        audit(
+            request.user,
+            "staff.salary_deleted",
+            "Transaction",
+            payment.id,
+            {"employee": payment.employee_id, "amount": str(payment.amount)},
+            request,
+        )
+        payment.delete()
+        return Response(status=204)

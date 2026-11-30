@@ -11,7 +11,13 @@ from .operations import (  # noqa: F401
     StockMovementViewSet,
     TransactionViewSet,
 )
-from .reports import DashboardView, ReportExportView, ReportSummaryView  # noqa: F401
+from .reports import (  # noqa: F401
+    DashboardView,
+    ReportExportView,
+    ReportSummaryView,
+    SalaryDetailView,
+    SalaryView,
+)
 from .system import (  # noqa: F401
     AuditLogViewSet,
     BackupListCreateView,

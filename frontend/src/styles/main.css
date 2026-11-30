@@ -4482,3 +4482,13 @@ label,
         right: 3px;
     }
 }
+
+/* Salary management (Reports) */
+.salary-input {
+    width: 132px;
+    margin-left: auto;
+    text-align: right;
+}
+.salary-card .table-actions {
+    justify-content: flex-end;
+}

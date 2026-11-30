@@ -38,25 +38,6 @@ const currency = ref('UZS')
 const selected = ref(null)
 const heroEl = ref(null)
 
-// The hero shows the first available dish that has a 3D model.
-const heroModel = computed(
-  () => allProducts.value.find((product) => product.model_3d_url && product.is_available) || null,
-)
-const heroViewerReady = ref(false)
-
-async function ensureHeroViewer() {
-  if (customElements.get('model-viewer')) {
-    heroViewerReady.value = true
-    return
-  }
-  try {
-    await import('@google/model-viewer')
-  } catch (err) {
-    /* the logo stays as the fallback */
-  }
-  heroViewerReady.value = true
-}
-
 const allProducts = computed(() => (menu.value?.categories || []).flatMap((category) => category.products))
 const productsById = computed(() => Object.fromEntries(allProducts.value.map((product) => [product.id, product])))
 const cartRows = computed(() =>
@@ -142,7 +123,6 @@ async function load() {
       orderType.value = 'takeaway'
     }
     restoreCart()
-    if (heroModel.value) ensureHeroViewer()
   } catch (err) {
     error.value = t(errorKey(err))
   } finally {
@@ -305,41 +285,18 @@ onUnmounted(() => {
               <li>{{ $t('public.hero.b3') }}</li>
             </ul>
           </div>
-          <div class="hero-fit-brand hero-fit-logo hero-stage" :class="{ 'has-model': heroModel }">
+          <div class="hero-fit-brand hero-fit-logo hero-stage">
             <div class="hb-layer l1" aria-hidden="true">
               <span class="hb-ring r1"></span><span class="hb-ring r2"></span><span class="hb-ring r3"></span>
             </div>
             <div class="hb-layer l2 stage-glow" aria-hidden="true"></div>
             <div class="hb-layer l3 hero-logo-layer">
-              <model-viewer
-                v-if="heroModel && heroViewerReady"
-                class="hero-model"
-                :src="heroModel.model_3d_url"
-                :alt="heroModel.name"
-                camera-controls
-                auto-rotate
-                auto-rotate-delay="0"
-                rotation-per-second="18deg"
-                interaction-prompt="none"
-                camera-orbit="18deg 66deg auto"
-                min-camera-orbit="auto 25deg auto"
-                max-camera-orbit="auto 88deg auto"
-                shadow-intensity="1.4"
-                shadow-softness="1"
-                exposure="1.1"
-                environment-image="neutral"
-                tone-mapping="neutral"
-                touch-action="pan-y"
-              >
-                <div slot="progress-bar" class="hero-model-progress"><i></i></div>
-              </model-viewer>
               <img
-                v-else
                 class="hero-brand-logo"
                 :src="menu?.restaurant?.logo || '/restoran3d-logo.png'"
                 :alt="menu?.restaurant?.name || 'Restoran logo'"
               />
-              <span class="hero-logo-caption">{{ heroModel ? heroModel.name : 'EST. · PREMIUM RESTAURANT' }}</span>
+              <span class="hero-logo-caption">EST. · PREMIUM RESTAURANT</span>
             </div>
             <span class="stage-shine" aria-hidden="true"></span>
           </div>

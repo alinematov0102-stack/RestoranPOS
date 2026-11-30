@@ -84,6 +84,8 @@ class UserSerializer(LocalizedNameMixin, serializers.ModelSerializer):
             "role",
             "phone",
             "language",
+            "salary_type",
+            "salary_amount",
             "is_active",
             "extra_modules",
             "modules",
@@ -707,6 +709,7 @@ class StockMovementSerializer(serializers.ModelSerializer):
 
 class TransactionSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source="created_by.display_name", read_only=True, default="")
+    employee_name = serializers.CharField(source="employee.display_name", read_only=True, default="")
     order_number = serializers.CharField(source="order.number", read_only=True, default="")
 
     class Meta:
@@ -717,6 +720,9 @@ class TransactionSerializer(serializers.ModelSerializer):
             "amount",
             "category",
             "description",
+            "employee",
+            "employee_name",
+            "salary_kind",
             "order",
             "order_number",
             "created_by",
