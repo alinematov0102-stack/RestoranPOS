@@ -15,6 +15,7 @@ const realtime = useRealtimeStore()
 const route = useRoute()
 const router = useRouter()
 const notificationsOpen = ref(false)
+const notifWrap = ref(null)
 const restaurantName = ref('')
 const restaurantLogo = ref('')
 
@@ -68,13 +69,24 @@ function onKey(event) {
   }
 }
 
+function onDocumentClick(event) {
+  if (!notificationsOpen.value) return
+  if (notifWrap.value && !notifWrap.value.contains(event.target)) {
+    notificationsOpen.value = false
+  }
+}
+
 onMounted(() => {
   systemApi.settings().then(({ data }) => { restaurantName.value = data.name || ''; restaurantLogo.value = data.logo || '' }).catch(() => {})
   realtime.connect()
   realtime.loadNotifications()
   document.addEventListener('keydown', onKey)
+  document.addEventListener('click', onDocumentClick)
 })
-onUnmounted(() => document.removeEventListener('keydown', onKey))
+onUnmounted(() => {
+  document.removeEventListener('keydown', onKey)
+  document.removeEventListener('click', onDocumentClick)
+})
 </script>
 
 <template>
@@ -147,7 +159,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
             <AppIcon :name="ui.theme === 'dark' ? 'sun' : 'moon'" :size="19" />
           </button>
 
-          <div class="notif-wrap">
+          <div ref="notifWrap" class="notif-wrap">
             <button class="icon-btn" type="button" @click="notificationsOpen = !notificationsOpen" :aria-label="$t('notifications.title')">
               <AppIcon name="bell" :size="19" />
               <span v-if="realtime.unread" class="notif-badge">{{ realtime.unread > 9 ? '9+' : realtime.unread }}</span>
