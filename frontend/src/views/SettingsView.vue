@@ -24,6 +24,7 @@ const savingProfile = ref(false)
 const savingPassword = ref(false)
 const subscription = ref(null)
 const licenseKey = ref('')
+const licenseError = ref('')
 const activating = ref(false)
 const canEdit = computed(() => auth.role === 'admin')
 const publicLink = computed(() => {
@@ -130,15 +131,23 @@ async function savePassword() {
 }
 
 async function activateLicense() {
-  if (!licenseKey.value.trim() || activating.value) return
+  if (activating.value) return
+  const key = licenseKey.value.trim()
+  if (!key) {
+    licenseError.value = t('plans.licenseEmpty')
+    return
+  }
   activating.value = true
+  licenseError.value = ''
   try {
-    const { data } = await subscriptionApi.activateLicense(licenseKey.value.trim())
+    const { data } = await subscriptionApi.activateLicense(key)
     subscription.value = data.subscription
     licenseKey.value = ''
     ui.toast(t('plans.activated'), 'success')
   } catch (error) {
-    ui.toast(t(errorKey(error)), 'error')
+    const message = error?.response?.data?.license_key || error?.response?.data?.detail
+    if (typeof message === 'string' && message) licenseError.value = message
+    else ui.toast(t(errorKey(error)), 'error')
   } finally {
     activating.value = false
   }
@@ -213,15 +222,27 @@ onMounted(load)
             </div>
           </div>
           <div class="field">
-            <label class="label">{{ $t('plans.licenseKey') }}</label>
+            <label class="label">{{ $t('plans.currentLicense') }}</label>
             <input :value="subscription?.license_key || ''" class="input" readonly />
-            <div class="row" v-if="canEdit" style="margin-top: 8px">
-              <input v-model="licenseKey" class="input" :placeholder="$t('plans.licenseKey')" />
-              <button class="btn btn-secondary" type="button" :disabled="activating" @click="activateLicense">
-                {{ $t('plans.activate') }}
-              </button>
+            <div v-if="canEdit" class="license-activate">
+              <label class="label" for="license-key-input">{{ $t('plans.newLicenseKey') }}</label>
+              <div class="row">
+                <input
+                  id="license-key-input"
+                  v-model="licenseKey"
+                  class="input"
+                  :class="{ 'is-invalid': licenseError }"
+                  :placeholder="$t('plans.licenseKeyPlaceholder')"
+                  autocomplete="off"
+                  @input="licenseError = ''"
+                />
+                <button class="btn btn-secondary" type="button" :disabled="activating" @click="activateLicense">
+                  {{ activating ? $t('common.loading') : $t('plans.activate') }}
+                </button>
+              </div>
+              <p v-if="licenseError" class="license-error">{{ licenseError }}</p>
+              <span v-else class="hint">{{ $t('plans.keyHint') }}</span>
             </div>
-            <span class="hint">{{ $t('plans.renewHint') }}</span>
           </div>
         </div>
       </div>
@@ -352,3 +373,25 @@ onMounted(load)
     </div>
   </div>
 </template>
+
+<style scoped>
+.license-activate {
+  margin-top: 12px;
+  display: grid;
+  gap: 6px;
+}
+
+.license-activate .label {
+  margin-bottom: 0;
+}
+
+.license-error {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--danger);
+}
+
+.input.is-invalid {
+  border-color: var(--danger);
+}
+</style>
