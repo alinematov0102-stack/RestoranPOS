@@ -37,6 +37,11 @@ const pollTimer = ref(null)
 const currency = ref('UZS')
 const selected = ref(null)
 const heroEl = ref(null)
+const cartOpen = ref(false)
+const tables = ref([])
+const selectedTableId = ref('')
+const menuSlug = ref('')
+const canDineIn = computed(() => Boolean(token.value || tables.value.length))
 
 const allProducts = computed(() => (menu.value?.categories || []).flatMap((category) => category.products))
 const productsById = computed(() => Object.fromEntries(allProducts.value.map((product) => [product.id, product])))
@@ -108,20 +113,39 @@ function restoreCart() {
 
 watch(cart, saveCart, { deep: true })
 
+async function loadTables() {
+  try {
+    const { data } = await publicApi.tables(menuSlug.value ? { slug: menuSlug.value } : {})
+    tables.value = data.results || []
+  } catch (err) {
+    tables.value = []
+  }
+}
+
+function openCart() {
+  cartOpen.value = true
+}
+
+function closeCart() {
+  cartOpen.value = false
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const slug = new URLSearchParams(window.location.search).get('slug')
-    const { data } = await publicApi.menu({ lang: ui.lang, ...(slug ? { slug } : {}) })
+    const querySlug = new URLSearchParams(window.location.search).get('slug')
+    const { data } = await publicApi.menu({ lang: ui.lang, ...(querySlug ? { slug: querySlug } : {}) })
     menu.value = data
+    menuSlug.value = querySlug || data.restaurant?.slug || ''
     currency.value = data.restaurant.currency || 'UZS'
     if (token.value) {
       const response = await publicApi.table(token.value)
       table.value = response.data.table
       orderType.value = 'dine_in'
     } else {
-      orderType.value = 'takeaway'
+      await loadTables()
+      orderType.value = tables.value.length ? 'dine_in' : 'takeaway'
     }
     restoreCart()
   } catch (err) {
@@ -133,15 +157,16 @@ async function load() {
 
 async function submit() {
   if (!cart.value.length || submitting.value) return
-  if (!customerName.value.trim()) return ui.toast(t('public.validationName'), 'error')
-  if (orderType.value !== 'dine_in' && phone.value.replace(/\D/g, '').length < 7) {
+  const dineIn = orderType.value === 'dine_in'
+  if (!dineIn && !customerName.value.trim()) return ui.toast(t('public.validationName'), 'error')
+  if (!dineIn && phone.value.replace(/\D/g, '').length < 7) {
     return ui.toast(t('public.validationPhone'), 'error')
   }
   if (orderType.value === 'delivery' && !address.value.trim()) {
     return ui.toast(t('public.validationAddress'), 'error')
   }
-  if (orderType.value === 'dine_in' && !token.value) {
-    return ui.toast(t('public.noTableOrderHint'), 'error')
+  if (dineIn && !token.value && !selectedTableId.value) {
+    return ui.toast(t('public.selectTable'), 'error')
   }
   submitting.value = true
   try {
@@ -154,12 +179,15 @@ async function submit() {
       note: note.value.trim(),
       items: cart.value.map((row) => ({ product: row.id, quantity: row.quantity })),
     }
-    if (orderType.value === 'dine_in' && token.value) payload.table_token = token.value
+    if (menuSlug.value) payload.slug = menuSlug.value
+    if (dineIn && token.value) payload.table_token = token.value
+    if (dineIn && !token.value && selectedTableId.value) payload.table_id = selectedTableId.value
     if (orderType.value === 'delivery') payload.address = address.value.trim()
     const { data } = await publicApi.order(payload)
     orderUuid.value = data.client_uuid || id
     orderStatus.value = data.order
     rememberOrder(orderUuid.value)
+    cartOpen.value = true
     cart.value = []
     saveCart()
     try {
@@ -230,6 +258,14 @@ function orderMore() {
   }
 }
 
+watch(cartOpen, (open) => {
+  document.body.style.overflow = open ? 'hidden' : ''
+})
+
+function onKeydown(event) {
+  if (event.key === 'Escape' && cartOpen.value) closeCart()
+}
+
 watch(
   () => ui.lang,
   () => load(),
@@ -242,6 +278,7 @@ watch(
 
 onMounted(async () => {
   window.addEventListener('scroll', onPageScroll, { passive: true })
+  window.addEventListener('keydown', onKeydown)
   ui.applyTheme()
   await load()
   try {
@@ -259,6 +296,8 @@ onMounted(async () => {
 onUnmounted(() => {
   stopPolling()
   window.removeEventListener('scroll', onPageScroll)
+  window.removeEventListener('keydown', onKeydown)
+  document.body.style.overflow = ''
 })
 </script>
 
@@ -303,7 +342,7 @@ onUnmounted(() => {
           </div>
         </section>
 
-        <div v-if="!token" class="info-box" style="margin-bottom: 14px">{{ $t('public.noTableOrderHint') }}</div>
+        <div v-if="!token" class="info-box" style="margin-bottom: 14px">{{ $t('public.pickTableHint') }}</div>
 
         <div id="menu-list" class="food-section-head">
           <div>
@@ -369,9 +408,13 @@ onUnmounted(() => {
         </section>
       </main>
 
-      <aside class="menu-cart">
+      <div v-if="cartOpen" class="cart-backdrop" @click="closeCart" />
+      <aside class="menu-cart" :class="{ 'is-open': cartOpen }">
         <div class="cart-head">
           <h3>{{ $t('public.cart') }} <span class="muted small">({{ cartCount }})</span></h3>
+          <button class="cart-close" type="button" :aria-label="$t('common.close')" @click="closeCart">
+            <AppIcon name="close" :size="18" />
+          </button>
         </div>
 
         <div v-if="orderStatus" class="card-body">
@@ -412,7 +455,7 @@ onUnmounted(() => {
           <div class="cart-foot">
             <div class="order-type-picker">
               <button
-                v-if="token"
+                v-if="canDineIn"
                 type="button"
                 :class="{ 'is-active': orderType === 'dine_in' }"
                 @click="orderType = 'dine_in'"
@@ -425,6 +468,17 @@ onUnmounted(() => {
               <button type="button" :class="{ 'is-active': orderType === 'delivery' }" @click="orderType = 'delivery'">
                 {{ $t('public.delivery') }}
               </button>
+            </div>
+            <div v-if="orderType === 'dine_in' && !token" class="table-pick">
+              <select v-model="selectedTableId" class="select" :aria-label="$t('public.selectTable')">
+                <option value="">{{ $t('public.selectTable') }}</option>
+                <option v-for="item in tables" :key="item.id" :value="item.id">
+                  №{{ item.number }}{{ item.seats ? ` · ${item.seats} ${$t('public.seats')}` : '' }}
+                </option>
+              </select>
+            </div>
+            <div v-else-if="orderType === 'dine_in' && table" class="table-pick is-static">
+              <AppIcon name="table" :size="16" /> {{ $t('public.table') }} №{{ table.number }}
             </div>
             <input v-model="customerName" class="input" :placeholder="$t('public.namePlaceholder')" />
             <input v-model="phone" class="input" :placeholder="$t('public.phonePlaceholder')" inputmode="tel" />
@@ -450,6 +504,11 @@ onUnmounted(() => {
           </div>
         </template>
       </aside>
+
+      <button class="cart-fab" type="button" :aria-label="$t('public.cart')" @click="openCart">
+        <AppIcon name="cart" :size="24" />
+        <span class="cart-fab-count">{{ cartCount }}</span>
+      </button>
     </div>
 
     <footer class="menu-foot">{{ $t('public.poweredBy') }}</footer>
@@ -463,3 +522,104 @@ onUnmounted(() => {
     />
   </div>
 </template>
+
+<style scoped>
+.menu-body {
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: 100px;
+}
+.cart-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: rgba(14, 9, 5, 0.55);
+  backdrop-filter: blur(2px);
+}
+.menu-cart {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 70;
+  width: min(400px, 94vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  display: block;
+  overflow-y: auto;
+  border-radius: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  transform: translateX(103%);
+  transition: transform 0.28s ease, visibility 0.28s;
+  visibility: hidden;
+}
+.menu-cart.is-open {
+  transform: translateX(0);
+  visibility: visible;
+  box-shadow: -24px 0 48px rgba(0, 0, 0, 0.3);
+}
+.cart-close {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.table-pick {
+  display: grid;
+  gap: 6px;
+}
+.table-pick.is-static {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--surface-3);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.cart-fab {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.32);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.cart-fab:active {
+  transform: scale(0.95);
+}
+.cart-fab-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.32);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+}
+@media (max-width: 720px) {
+  .cart-fab {
+    right: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+}
+</style>

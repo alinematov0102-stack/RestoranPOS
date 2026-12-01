@@ -139,6 +139,7 @@ export const subscriptionApi = {
 
 export const publicApi = {
   menu: (params) => http.get('/public/menu/', { params }),
+  tables: (params) => http.get('/public/tables/', { params }),
   table: (token) => http.get(`/public/tables/${token}/`),
   order: (payload) => http.post('/public/orders/', payload),
   status: (uuid) => http.get(`/public/orders/${uuid}/`),

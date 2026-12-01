@@ -130,6 +130,42 @@ class PublicTableView(APIView):
         )
 
 
+class PublicTablesView(APIView):
+    """Public list of tables so a guest can order from a chosen table."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_scope = "public"
+
+    def get(self, request):
+        slug = request.query_params.get("slug")
+        restaurant = None
+        if slug:
+            restaurant = Restaurant.objects.filter(slug=slug, is_active=True).first()
+            if restaurant is None:
+                return Response({"detail": "Menu not found."}, status=404)
+        if restaurant is None:
+            restaurant = Restaurant.objects.filter(is_active=True).order_by("id").first()
+        if restaurant is None:
+            return Response({"results": []})
+        set_current_restaurant(restaurant)
+        tables = RestaurantTable.objects.order_by("number")
+        return Response(
+            {
+                "results": [
+                    {
+                        "id": table.id,
+                        "number": table.number,
+                        "seats": table.seats,
+                        "zone": table.zone,
+                        "status": table.status,
+                    }
+                    for table in tables
+                ]
+            }
+        )
+
+
 class PublicOrderView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -144,8 +180,18 @@ class PublicOrderView(APIView):
             if not table:
                 return Response({"detail": "Table not found."}, status=404)
             set_current_restaurant(table.restaurant)
-        elif payload.get("slug"):
-            set_current_restaurant(Restaurant.objects.filter(slug=payload["slug"], is_active=True).first())
+        else:
+            slug = (payload.get("slug") or "").strip()
+            if slug:
+                restaurant = Restaurant.objects.filter(slug=slug, is_active=True).first()
+                if restaurant is None:
+                    return Response({"detail": "Menu not found."}, status=404)
+                set_current_restaurant(restaurant)
+            table_id = payload.pop("table_id", None)
+            if table_id:
+                table = RestaurantTable.objects.filter(pk=table_id).first()
+                if table is None:
+                    return Response({"table": "Table not found."}, status=400)
         payload["table"] = table.pk if table else None
         payload["client_uuid"] = payload.get("client_uuid") or uuid_lib.uuid4()
         payload["type"] = payload.get("type") or (Order.Type.DINE_IN if table else Order.Type.TAKEAWAY)

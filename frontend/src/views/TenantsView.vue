@@ -22,6 +22,15 @@ const renewOpen = ref(false)
 const form = ref(null)
 const renew = ref(null)
 const saving = ref(false)
+const formErrors = ref({})
+
+function fieldMessages(error) {
+  const fields = error?.response?.data?.fields
+  if (!fields || typeof fields !== 'object') return {}
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [key, Array.isArray(value) ? String(value[0]) : String(value)]),
+  )
+}
 
 async function load() {
   loading.value = true
@@ -37,6 +46,7 @@ async function load() {
 }
 
 function openCreate() {
+  formErrors.value = {}
   form.value = {
     name: '',
     slug: '',
@@ -51,15 +61,36 @@ function openCreate() {
 }
 
 async function createRestaurant() {
-  if (!form.value?.name.trim() || saving.value) return ui.toast(t('errors.validation'), 'error')
+  if (saving.value) return
+  formErrors.value = {}
+  const name = (form.value?.name || '').trim()
+  if (!name) {
+    formErrors.value = { name: t('errors.validation') }
+    return ui.toast(t('errors.validation'), 'error')
+  }
+  const slug = (form.value.slug || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+  const adminUsername = (form.value.admin_username || '').trim()
+  const adminPassword = form.value.admin_password || ''
+  if (Boolean(adminUsername) !== Boolean(adminPassword)) {
+    formErrors.value = { [adminUsername ? 'admin_password' : 'admin_username']: t('tenants.adminPair') }
+    return ui.toast(t('tenants.adminPair'), 'error')
+  }
   saving.value = true
   try {
-    await tenantApi.create(form.value)
+    await tenantApi.create({ ...form.value, name, slug, admin_username: adminUsername })
     ui.toast(t('tenants.created'), 'success')
     createOpen.value = false
     load()
   } catch (error) {
-    ui.toast(t(errorKey(error)), 'error')
+    formErrors.value = fieldMessages(error)
+    const message = Object.values(formErrors.value).find(Boolean)
+    ui.toast(message || t(errorKey(error)), 'error')
   } finally {
     saving.value = false
   }
@@ -187,30 +218,38 @@ onMounted(load)
         <div class="field">
           <label class="label">{{ $t('tenants.name') }}</label>
           <input v-model="form.name" class="input" maxlength="150" />
+          <p v-if="formErrors.name" class="field-error">{{ formErrors.name }}</p>
         </div>
         <div class="field">
           <label class="label">{{ $t('tenants.slug') }}</label>
           <input v-model="form.slug" class="input" placeholder="restoran-2" />
+          <p v-if="formErrors.slug" class="field-error">{{ formErrors.slug }}</p>
+          <p v-else class="hint">{{ $t('tenants.slugHint') }}</p>
         </div>
         <div class="field">
           <label class="label">{{ $t('tenants.owner') }}</label>
           <input v-model="form.owner_name" class="input" />
+          <p v-if="formErrors.owner_name" class="field-error">{{ formErrors.owner_name }}</p>
         </div>
         <div class="field">
           <label class="label">{{ $t('tenants.phone') }}</label>
           <input v-model="form.phone" class="input" inputmode="tel" />
+          <p v-if="formErrors.phone" class="field-error">{{ formErrors.phone }}</p>
         </div>
         <div class="field span-2">
           <label class="label">{{ $t('tenants.address') }}</label>
           <input v-model="form.address" class="input" />
+          <p v-if="formErrors.address" class="field-error">{{ formErrors.address }}</p>
         </div>
         <div class="field">
           <label class="label">{{ $t('tenants.adminLogin') }}</label>
           <input v-model="form.admin_username" class="input" autocomplete="off" />
+          <p v-if="formErrors.admin_username" class="field-error">{{ formErrors.admin_username }}</p>
         </div>
         <div class="field">
           <label class="label">{{ $t('tenants.adminPassword') }}</label>
           <input v-model="form.admin_password" type="password" class="input" autocomplete="new-password" />
+          <p v-if="formErrors.admin_password" class="field-error">{{ formErrors.admin_password }}</p>
         </div>
       </div>
       <template #footer>
@@ -245,3 +284,11 @@ onMounted(load)
     </ModalDialog>
   </div>
 </template>
+
+<style scoped>
+.field-error {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--danger);
+}
+</style>
