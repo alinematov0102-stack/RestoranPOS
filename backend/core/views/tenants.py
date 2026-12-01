@@ -175,10 +175,6 @@ class LicenseActivateView(APIView):
         subscription, error = activate_license(key, restaurant, by=request.user)
         if error == "invalid":
             return Response({"license_key": "Litsenziya kaliti topilmadi."}, status=status.HTTP_400_BAD_REQUEST)
-        if error == "used":
-            return Response(
-                {"license_key": "Bu kalit boshqa restoranga biriktirilgan."}, status=status.HTTP_400_BAD_REQUEST
-            )
         audit(request.user, "subscription.license_activated", "Subscription", subscription.id, {}, request)
         return Response({"subscription": plan_snapshot(restaurant)})
 
