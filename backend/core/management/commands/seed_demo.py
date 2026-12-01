@@ -267,6 +267,14 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        from ...models import Restaurant
+        from ...tenancy import set_current_restaurant
+
+        restaurant = Restaurant.objects.order_by("id").first()
+        if restaurant is None:
+            restaurant = Restaurant.objects.create(name="Restoran3D", slug="restoran3d")
+        # Seed everything into the default tenant so it stays visible after scoping.
+        set_current_restaurant(restaurant)
         self.rnd = random.Random(20261127)
         self._staff(options)
         self._settings()

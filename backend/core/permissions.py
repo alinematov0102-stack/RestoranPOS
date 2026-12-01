@@ -3,9 +3,10 @@
 A module name is exposed to the client so the SPA hides unreachable menus, but
 every API view declares its module and rejects requests without access.
 """
+from django.utils import timezone
 from rest_framework.permissions import BasePermission, SAFE_METHODS
 
-from .models import Role
+from .models import Role, Subscription
 
 MODULES = [
     "dashboard",
@@ -24,6 +25,9 @@ MODULES = [
     "backup",
     "settings",
     "audit",
+    "hr",
+    "tenants",
+    "help",
 ]
 
 ROLE_MODULES = {
@@ -43,6 +47,8 @@ ROLE_MODULES = {
         "reports",
         "audit",
         "settings",
+        "hr",
+        "help",
     },
     Role.CASHIER: {"pos", "orders", "tables", "reservations", "customers", "finance", "products", "categories"},
     Role.WAITER: {"pos", "orders", "tables", "reservations", "customers", "products", "categories", "kitchen"},
@@ -50,22 +56,54 @@ ROLE_MODULES = {
 }
 
 
+def plan_modules(user):
+    """Modules included in the restaurant's subscription plan."""
+    if not user or not getattr(user, "is_authenticated", False):
+        return None
+    if getattr(user, "is_superuser", False):
+        return None
+    restaurant = getattr(user, "restaurant", None)
+    if restaurant is None:
+        return None
+    subscription = Subscription.objects.filter(restaurant=restaurant).select_related("plan").first()
+    if subscription is None or subscription.plan is None:
+        return None
+    return subscription.plan.normalized_modules or None
+
+
 def user_modules(user):
     if not user or not user.is_authenticated:
         return []
+    plan = plan_modules(user)
     if user.is_superuser and user.role == Role.ADMIN:
-        return list(MODULES)
+        return list(MODULES) if plan is None else [m for m in MODULES if m in plan]
     base = ROLE_MODULES.get(user.role, set())
     extra = set(user.extra_modules or [])
-    return [module for module in MODULES if module in base or module in extra]
+    allowed = [module for module in MODULES if module in base or module in extra]
+    if plan is not None:
+        allowed = [module for module in allowed if module in plan]
+    return allowed
 
 
 def has_module(user, module):
     if not user or not user.is_authenticated:
         return False
+    plan = plan_modules(user)
+    if plan is not None and module not in plan:
+        return False
     if user.role == Role.ADMIN or user.is_superuser:
         return True
     return module in user_modules(user)
+
+
+def effective_plan(restaurant):
+    """Plan currently governing a restaurant (None for platform defaults)."""
+    if restaurant is None:
+        return None
+    subscription = Subscription.objects.filter(restaurant=restaurant).select_related("plan").first()
+    if subscription is None or not subscription.is_current:
+        return None
+    return subscription.plan
 
 
 class ModulePermission(BasePermission):

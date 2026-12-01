@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
+    AttendanceViewSet,
     AuditLogViewSet,
     BackupDownloadView,
     BackupListCreateView,
@@ -11,14 +12,18 @@ from .views import (
     DailyCloseView,
     DashboardView,
     FinanceSummaryView,
+    HelpView,
     IngredientViewSet,
     KitchenQueueView,
+    LicenseActivateView,
     LoginView,
     LogoutView,
     MeView,
     NotificationViewSet,
     OrderViewSet,
     PasswordChangeView,
+    PayrollView,
+    PlanViewSet,
     ProductViewSet,
     PublicMenuView,
     PublicOrderCancelView,
@@ -31,10 +36,13 @@ from .views import (
     SalaryDetailView,
     SalaryView,
     ReservationViewSet,
+    RestaurantViewSet,
     SettingsView,
     RestaurantLogoView,
+    ShiftViewSet,
     StaffViewSet,
     StockMovementViewSet,
+    SubscriptionView,
     TableViewSet,
     TransactionViewSet,
 )
@@ -52,6 +60,10 @@ router.register("stock-movements", StockMovementViewSet, basename="stock-movemen
 router.register("transactions", TransactionViewSet, basename="transaction")
 router.register("audit-logs", AuditLogViewSet, basename="audit-log")
 router.register("notifications", NotificationViewSet, basename="notification")
+router.register("attendance", AttendanceViewSet, basename="attendance")
+router.register("shifts", ShiftViewSet, basename="shift")
+router.register("tenants", RestaurantViewSet, basename="tenant")
+router.register("plans", PlanViewSet, basename="plan")
 
 urlpatterns = [
     path("auth/login/", LoginView.as_view(), name="login"),
@@ -77,5 +89,9 @@ urlpatterns = [
     path("public/orders/<uuid:client_uuid>/", PublicOrderStatusView.as_view(), name="public-order-status"),
     path("public/orders/<uuid:client_uuid>/cancel/", PublicOrderCancelView.as_view(), name="public-order-cancel"),
     path("public/reservations/", PublicReservationView.as_view(), name="public-reservation"),
+    path("hr/payroll/", PayrollView.as_view(), name="hr-payroll"),
+    path("subscription/", SubscriptionView.as_view(), name="subscription"),
+    path("subscription/license/", LicenseActivateView.as_view(), name="subscription-license"),
+    path("help/", HelpView.as_view(), name="help"),
     path("", include(router.urls)),
 ]

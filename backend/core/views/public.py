@@ -6,7 +6,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ..models import Category, Order, RestaurantSettings, RestaurantTable
+from ..models import Category, Order, Restaurant, RestaurantSettings, RestaurantTable
+from ..tenancy import set_current_restaurant
 from ..serializers import OrderSerializer, PublicReservationSerializer
 from ..services import create_order, transition_order
 
@@ -47,11 +48,20 @@ class PublicMenuView(APIView):
         lang = (request.query_params.get("lang") or "uz").lower()
         if lang not in ("uz", "ru", "en"):
             lang = "uz"
-        settings_obj = RestaurantSettings.load()
-        if slug and slug != settings_obj.public_slug:
-            return Response({"detail": "Menu not found."}, status=404)
+        restaurant = None
+        if slug:
+            restaurant = Restaurant.objects.filter(slug=slug, is_active=True).first()
+            if restaurant is None:
+                return Response({"detail": "Menu not found."}, status=404)
+        if restaurant is None:
+            restaurant = Restaurant.objects.filter(is_active=True).order_by("id").first()
+        set_current_restaurant(restaurant)
+        settings_obj = RestaurantSettings.load(restaurant)
         menu_version = cache.get("restoran3d:menu:version", 0)
-        cache_key = f"restoran3d:public-menu:{menu_version}:{settings_obj.updated_at.timestamp()}:{slug}:{lang}"
+        cache_key = (
+            f"restoran3d:public-menu:{restaurant.pk if restaurant else 0}:{menu_version}:"
+            f"{settings_obj.updated_at.timestamp()}:{slug}:{lang}"
+        )
         cached = cache.get(cache_key)
         if cached:
             return Response(cached)
@@ -110,7 +120,8 @@ class PublicTableView(APIView):
         table = RestaurantTable.objects.filter(qr_token=token).first()
         if not table:
             return Response({"detail": "Table not found."}, status=404)
-        settings_obj = RestaurantSettings.load()
+        set_current_restaurant(table.restaurant)
+        settings_obj = RestaurantSettings.load(table.restaurant)
         return Response(
             {
                 "table": {"id": table.id, "number": table.number, "seats": table.seats, "status": table.status},
@@ -132,6 +143,9 @@ class PublicOrderView(APIView):
             table = RestaurantTable.objects.filter(qr_token=table_token).first()
             if not table:
                 return Response({"detail": "Table not found."}, status=404)
+            set_current_restaurant(table.restaurant)
+        elif payload.get("slug"):
+            set_current_restaurant(Restaurant.objects.filter(slug=payload["slug"], is_active=True).first())
         payload["table"] = table.pk if table else None
         payload["client_uuid"] = payload.get("client_uuid") or uuid_lib.uuid4()
         payload["type"] = payload.get("type") or (Order.Type.DINE_IN if table else Order.Type.TAKEAWAY)

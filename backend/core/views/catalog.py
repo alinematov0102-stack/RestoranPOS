@@ -146,7 +146,18 @@ class ProductViewSet(viewsets.ModelViewSet):
         require_catalog_write(request)
 
     def perform_create(self, serializer):
+        from ..subscriptions import plan_limit
+        from ..tenancy import get_current_restaurant
+
         require_catalog_write(self.request)
+        restaurant = get_current_restaurant() or getattr(self.request.user, "restaurant", None)
+        limit = plan_limit(restaurant, "max_products") if restaurant else None
+        if limit is not None and Product.objects.filter(restaurant=restaurant, is_active=True).count() >= limit:
+            from rest_framework.exceptions import ValidationError
+
+            raise ValidationError(
+                {"detail": f"Tarifingizda {limit} ta mahsulot chegarasi bor. Tarifni oshiring."}
+            )
         obj = serializer.save()
         audit(self.request.user, "product.created", "Product", obj.id, {"name": obj.name_uz}, self.request)
 
@@ -229,8 +240,17 @@ class TableViewSet(viewsets.ModelViewSet):
         ).order_by("number")
 
     def perform_create(self, serializer):
+        from ..subscriptions import plan_limit
+        from ..tenancy import get_current_restaurant
+
         if self.request.user.role not in (Role.ADMIN, Role.MANAGER):
             raise PermissionDenied("Only admins and managers can add tables.")
+        restaurant = get_current_restaurant() or getattr(self.request.user, "restaurant", None)
+        limit = plan_limit(restaurant, "max_tables") if restaurant else None
+        if limit is not None and RestaurantTable.objects.filter(restaurant=restaurant).count() >= limit:
+            from rest_framework.exceptions import ValidationError
+
+            raise ValidationError({"detail": f"Tarifingizda {limit} ta stol chegarasi bor."})
         obj = serializer.save()
         audit(self.request.user, "table.created", "RestaurantTable", obj.id, {"number": obj.number}, self.request)
 

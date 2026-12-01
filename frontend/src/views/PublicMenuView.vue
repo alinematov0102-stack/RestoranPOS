@@ -112,7 +112,8 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const { data } = await publicApi.menu({ lang: ui.lang })
+    const slug = new URLSearchParams(window.location.search).get('slug')
+    const { data } = await publicApi.menu({ lang: ui.lang, ...(slug ? { slug } : {}) })
     menu.value = data
     currency.value = data.restaurant.currency || 'UZS'
     if (token.value) {

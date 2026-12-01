@@ -1,10 +1,14 @@
 import uuid
+from datetime import time
 from decimal import Decimal
 
-from django.contrib.auth.models import AbstractUser
+from django.contrib.auth.models import AbstractUser, UserManager as DjangoUserManager
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
 from django.utils import timezone
+from django.utils.text import slugify
+
+from .tenancy import TenantManager, current_restaurant_id, get_current_restaurant
 
 
 class Role(models.TextChoices):
@@ -21,9 +25,211 @@ class SalaryType(models.TextChoices):
     MONTHLY = "monthly", "Monthly"
 
 
-class User(AbstractUser):
+class Restaurant(models.Model):
+    """A tenant: one restaurant with its own staff, menu, sales and plan."""
+
+    name = models.CharField(max_length=150)
+    slug = models.SlugField(max_length=80, unique=True, blank=True)
+    owner_name = models.CharField(max_length=150, blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    email = models.EmailField(blank=True)
+    address = models.CharField(max_length=255, blank=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base = slugify(self.name)[:70] or "restaurant"
+            slug, index = base, 2
+            while Restaurant.objects.filter(slug=slug).exclude(pk=self.pk).exists():
+                slug = f"{base}-{index}"
+                index += 1
+            self.slug = slug
+        super().save(*args, **kwargs)
+
+
+class SubscriptionPlan(models.Model):
+    class Tier(models.TextChoices):
+        BASIC = "basic", "Basic"
+        STANDARD = "standard", "Standard"
+        PREMIUM = "premium", "Premium"
+
+    code = models.SlugField(max_length=30, unique=True)
+    name = models.CharField(max_length=80)
+    tier = models.CharField(max_length=20, choices=Tier.choices, default=Tier.BASIC)
+    price_monthly = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    max_staff = models.PositiveIntegerField(default=5)
+    max_products = models.PositiveIntegerField(default=50)
+    max_tables = models.PositiveIntegerField(default=10)
+    modules = models.JSONField(default=list, blank=True)
+    features = models.JSONField(default=list, blank=True)
+    sort_order = models.IntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["sort_order", "price_monthly"]
+        indexes = [models.Index(fields=["tier"])]
+
+    def __str__(self):
+        return f"{self.name} ({self.price_monthly})"
+
+    @property
+    def normalized_modules(self):
+        return set(self.modules or [])
+
+    @property
+    def as_payload(self):
+        return {
+            "id": self.id,
+            "code": self.code,
+            "name": self.name,
+            "tier": self.tier,
+            "price_monthly": str(self.price_monthly),
+            "max_staff": self.max_staff,
+            "max_products": self.max_products,
+            "max_tables": self.max_tables,
+            "modules": list(self.modules or []),
+            "features": list(self.features or []),
+        }
+
+
+class Subscription(models.Model):
+    class Status(models.TextChoices):
+        TRIAL = "trial", "Trial"
+        ACTIVE = "active", "Active"
+        PAST_DUE = "past_due", "Past due"
+        CANCELLED = "cancelled", "Cancelled"
+        EXPIRED = "expired", "Expired"
+
+    restaurant = models.OneToOneField(Restaurant, on_delete=models.CASCADE, related_name="subscription")
+    plan = models.ForeignKey(SubscriptionPlan, on_delete=models.PROTECT, related_name="subscriptions")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.TRIAL, db_index=True)
+    license_key = models.CharField(max_length=64, unique=True, blank=True, db_index=True)
+    period_start = models.DateField(default=timezone.localdate)
+    current_period_end = models.DateField(default=timezone.localdate, db_index=True)
+    auto_renew = models.BooleanField(default=True)
+    note = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.restaurant} · {self.plan} · {self.status}"
+
+    @property
+    def is_current(self):
+        return (
+            self.status in (self.Status.TRIAL, self.Status.ACTIVE)
+            and self.current_period_end >= timezone.localdate()
+        )
+
+    @property
+    def days_left(self):
+        return (self.current_period_end - timezone.localdate()).days
+
+    @property
+    def as_payload(self):
+        return {
+            "id": self.id,
+            "status": self.status,
+            "is_current": self.is_current,
+            "days_left": self.days_left,
+            "license_key": self.license_key,
+            "period_start": self.period_start.isoformat(),
+            "current_period_end": self.current_period_end.isoformat(),
+            "auto_renew": self.auto_renew,
+            "note": self.note,
+            "plan": self.plan.as_payload if self.plan_id else None,
+        }
+
+
+class PlanInvoice(models.Model):
+    """Subscription payment / renewal record."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        PAID = "paid", "Paid"
+        FAILED = "failed", "Failed"
+        REFUNDED = "refunded", "Refunded"
+
+    subscription = models.ForeignKey(Subscription, on_delete=models.CASCADE, related_name="invoices")
+    plan = models.ForeignKey(SubscriptionPlan, on_delete=models.PROTECT, related_name="invoices")
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    months = models.PositiveSmallIntegerField(default=1)
+    period_start = models.DateField()
+    period_end = models.DateField()
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True)
+    method = models.CharField(max_length=30, blank=True)
+    reference = models.CharField(max_length=120, blank=True)
+    created_by = models.ForeignKey(
+        "core.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="plan_invoices"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.subscription} · {self.amount}"
+
+
+class TenantModel(models.Model):
+    """Base for every row that belongs to exactly one restaurant."""
+
+    restaurant = models.ForeignKey(
+        Restaurant,
+        on_delete=models.CASCADE,
+        related_name="%(app_label)s_%(class)s_set",
+        null=True,
+        blank=True,
+        default=current_restaurant_id,
+        db_index=True,
+    )
+
+    objects = TenantManager()
+
+    class Meta:
+        abstract = True
+
+
+class TenantSubject(models.Model):
+    """Base for tenant rows that link a user to another tenant row (attendance, shifts)."""
+
+    restaurant = models.ForeignKey(
+        Restaurant,
+        on_delete=models.CASCADE,
+        related_name="%(app_label)s_%(class)s_set",
+        null=True,
+        blank=True,
+        default=current_restaurant_id,
+        db_index=True,
+    )
+
+    objects = TenantManager()
+
+    class Meta:
+        abstract = True
+
+
+class TenantUserManager(DjangoUserManager):
+    def get_queryset(self):
+        qs = super().get_queryset()
+        restaurant = get_current_restaurant()
+        return qs.filter(restaurant=restaurant) if restaurant is not None else qs
+
+
+class User(TenantModel, AbstractUser):
     """Staff account. Username is the login, role drives server-side access."""
 
+    objects = TenantUserManager()
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.WAITER, db_index=True)
     full_name = models.CharField(max_length=150, blank=True)
     phone = models.CharField(max_length=30, blank=True)
@@ -46,11 +252,11 @@ class User(AbstractUser):
         return "".join(part[:1].upper() for part in parts[:2]) or "?"
 
 
-class Category(models.Model):
+class Category(TenantModel):
     name_uz = models.CharField(max_length=120)
     name_ru = models.CharField(max_length=120, blank=True)
     name_en = models.CharField(max_length=120, blank=True)
-    slug = models.SlugField(max_length=140, unique=True)
+    slug = models.SlugField(max_length=140)
     icon = models.CharField(max_length=40, blank=True)
     sort_order = models.IntegerField(default=0)
     is_active = models.BooleanField(default=True, db_index=True)
@@ -59,12 +265,13 @@ class Category(models.Model):
     class Meta:
         ordering = ["sort_order", "name_uz"]
         verbose_name_plural = "categories"
+        unique_together = [("restaurant", "slug")]
 
     def __str__(self):
         return self.name_uz
 
 
-class Product(models.Model):
+class Product(TenantModel):
     category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name="products")
     name_uz = models.CharField(max_length=150)
     name_ru = models.CharField(max_length=150, blank=True)
@@ -93,7 +300,7 @@ class Product(models.Model):
         return self.name_uz
 
 
-class Ingredient(models.Model):
+class Ingredient(TenantModel):
     name = models.CharField(max_length=150)
     unit = models.CharField(max_length=20, default="g")
     stock = models.DecimalField(max_digits=12, decimal_places=3, default=Decimal("0"))
@@ -125,13 +332,13 @@ class RecipeItem(models.Model):
         return f"{self.product} · {self.ingredient} × {self.quantity}"
 
 
-class RestaurantTable(models.Model):
+class RestaurantTable(TenantModel):
     class Status(models.TextChoices):
         FREE = "free", "Free"
         OCCUPIED = "occupied", "Occupied"
         RESERVED = "reserved", "Reserved"
 
-    number = models.CharField(max_length=20, unique=True)
+    number = models.CharField(max_length=20)
     seats = models.PositiveSmallIntegerField(default=4)
     zone = models.CharField(max_length=60, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.FREE, db_index=True)
@@ -140,12 +347,13 @@ class RestaurantTable(models.Model):
 
     class Meta:
         ordering = ["number"]
+        unique_together = [("restaurant", "number")]
 
     def __str__(self):
         return f"Table {self.number}"
 
 
-class Reservation(models.Model):
+class Reservation(TenantModel):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         CONFIRMED = "confirmed", "Confirmed"
@@ -178,9 +386,9 @@ class Reservation(models.Model):
         return f"{self.name} · {self.date} {self.time:%H:%M}"
 
 
-class Customer(models.Model):
+class Customer(TenantModel):
     name = models.CharField(max_length=150)
-    phone = models.CharField(max_length=30, blank=True, null=True, unique=True)
+    phone = models.CharField(max_length=30, blank=True, null=True)
     email = models.EmailField(blank=True)
     notes = models.TextField(blank=True)
     visits = models.PositiveIntegerField(default=0)
@@ -191,17 +399,22 @@ class Customer(models.Model):
     class Meta:
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["name"])]
+        unique_together = [("restaurant", "phone")]
 
     def __str__(self):
         return f"{self.name} {self.phone or ''}".strip()
 
 
-class OrderSequence(models.Model):
-    date = models.DateField(unique=True)
+class OrderSequence(TenantModel):
+    date = models.DateField()
     last_number = models.PositiveIntegerField(default=0)
 
+    class Meta:
+        unique_together = [("restaurant", "date")]
+        ordering = ["date"]
 
-class Order(models.Model):
+
+class Order(TenantModel):
     class Type(models.TextChoices):
         DINE_IN = "dine_in", "Dine in"
         TAKEAWAY = "takeaway", "Takeaway"
@@ -354,7 +567,7 @@ class Payment(models.Model):
         return f"#{self.order_id} {self.method} {self.amount}"
 
 
-class Transaction(models.Model):
+class Transaction(TenantModel):
     class Type(models.TextChoices):
         INCOME = "income", "Income"
         EXPENSE = "expense", "Expense"
@@ -380,10 +593,10 @@ class Transaction(models.Model):
         return f"{self.type} {self.amount}"
 
 
-class DailyClosure(models.Model):
+class DailyClosure(TenantModel):
     """Frozen daily sales snapshot; payments are already booked as transactions."""
 
-    closing_date = models.DateField(unique=True)
+    closing_date = models.DateField()
     amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0"))
     orders_count = models.PositiveIntegerField(default=0)
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
@@ -391,12 +604,13 @@ class DailyClosure(models.Model):
 
     class Meta:
         ordering = ["-closing_date"]
+        unique_together = [("restaurant", "closing_date")]
 
     def __str__(self):
         return f"{self.closing_date}: {self.amount}"
 
 
-class StockMovement(models.Model):
+class StockMovement(TenantModel):
     class Type(models.TextChoices):
         IN = "in", "Stock in"
         OUT = "out", "Stock out"
@@ -419,7 +633,7 @@ class StockMovement(models.Model):
         return f"{self.ingredient} {self.type} {self.quantity}"
 
 
-class AuditLog(models.Model):
+class AuditLog(TenantModel):
     actor = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="audit_logs")
     action = models.CharField(max_length=60, db_index=True)
     entity = models.CharField(max_length=60, blank=True)
@@ -436,7 +650,7 @@ class AuditLog(models.Model):
         return f"{self.action} {self.entity}#{self.entity_id}"
 
 
-class Notification(models.Model):
+class Notification(TenantModel):
     """In-app notification; user=None means broadcast to all staff."""
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name="notifications")
@@ -455,6 +669,9 @@ class Notification(models.Model):
 
 
 class RestaurantSettings(models.Model):
+    restaurant = models.OneToOneField(
+        Restaurant, on_delete=models.CASCADE, related_name="restaurant_settings", null=True, blank=True
+    )
     name = models.CharField(max_length=150, default="Restoran3D")
     logo = models.ImageField(upload_to="restaurant/branding/", blank=True, null=True)
     legal_name = models.CharField(max_length=200, blank=True)
@@ -477,11 +694,84 @@ class RestaurantSettings(models.Model):
     def __str__(self):
         return self.name
 
-    def save(self, *args, **kwargs):
-        self.pk = 1
-        super().save(*args, **kwargs)
-
     @classmethod
-    def load(cls):
-        obj, _ = cls.objects.get_or_create(pk=1)
+    def load(cls, restaurant=None):
+        """One settings row per restaurant (the active tenant by default)."""
+        from .tenancy import get_current_restaurant
+
+        restaurant = restaurant or get_current_restaurant()
+        if restaurant is None:
+            return cls.objects.order_by("pk").first() or cls()
+        obj, _ = cls.objects.get_or_create(restaurant=restaurant)
         return obj
+
+
+class Attendance(TenantSubject):
+    """Daily attendance; drives payroll for hourly/daily staff."""
+
+    class Status(models.TextChoices):
+        PRESENT = "present", "Present"
+        LATE = "late", "Late"
+        ABSENT = "absent", "Absent"
+        LEAVE = "leave", "Leave"
+        DAY_OFF = "day_off", "Day off"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="attendance")
+    date = models.DateField(default=timezone.localdate, db_index=True)
+    check_in = models.TimeField(null=True, blank=True)
+    check_out = models.TimeField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PRESENT, db_index=True)
+    note = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="attendance_created"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-date", "user__full_name"]
+        unique_together = [("restaurant", "user", "date")]
+        indexes = [models.Index(fields=["date", "status"])]
+
+    def __str__(self):
+        return f"{self.user} {self.date} {self.status}"
+
+    @property
+    def hours(self):
+        if not self.check_in or not self.check_out:
+            return Decimal("0")
+        start = self.check_in.hour * 60 + self.check_in.minute
+        end = self.check_out.hour * 60 + self.check_out.minute
+        if end < start:
+            end += 24 * 60
+        return (Decimal(end - start) / Decimal("60")).quantize(Decimal("0.01"))
+
+
+class Shift(TenantSubject):
+    """Planned shift per staff member; attendance records what actually happened."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="shifts")
+    date = models.DateField(default=timezone.localdate, db_index=True)
+    start_time = models.TimeField(default=time(9, 0))
+    end_time = models.TimeField(default=time(18, 0))
+    role_note = models.CharField(max_length=120, blank=True)
+    is_published = models.BooleanField(default=True)
+    created_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="shifts_created"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "start_time", "user__full_name"]
+        indexes = [models.Index(fields=["date"])]
+
+    def __str__(self):
+        return f"{self.user} {self.date} {self.start_time:%H:%M}-{self.end_time:%H:%M}"
+
+    @property
+    def hours(self):
+        start = self.start_time.hour * 60 + self.start_time.minute
+        end = self.end_time.hour * 60 + self.end_time.minute
+        if end < start:
+            end += 24 * 60
+        return (Decimal(end - start) / Decimal("60")).quantize(Decimal("0.01"))

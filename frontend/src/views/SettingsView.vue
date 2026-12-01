@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
-import { systemApi, authApi } from '@/api'
+import { systemApi, authApi, subscriptionApi } from '@/api'
 import { errorKey } from '@/api/http'
 import PageHeader from '@/components/PageHeader.vue'
 import AppIcon from '@/components/AppIcon.vue'
@@ -22,12 +22,22 @@ const profile = ref({ full_name: '', phone: '', language: 'uz' })
 const password = ref({ current_password: '', new_password: '' })
 const savingProfile = ref(false)
 const savingPassword = ref(false)
+const subscription = ref(null)
+const licenseKey = ref('')
+const activating = ref(false)
 const canEdit = computed(() => auth.role === 'admin')
-const publicLink = computed(() => `${window.location.origin}/menu`)
+const publicLink = computed(() => {
+  const slug = form.value?.public_slug
+  return `${window.location.origin}/menu${slug ? `?slug=${slug}` : ''}`
+})
 
 async function load() {
   try {
-    const { data } = await systemApi.settings()
+    const [{ data }, subscriptionRes] = await Promise.all([
+      systemApi.settings(),
+      subscriptionApi.get().catch(() => ({ data: {} })),
+    ])
+    subscription.value = subscriptionRes.data?.subscription || null
     form.value = data
     logoPreview.value = data.logo || ''
     profile.value = {
@@ -119,6 +129,21 @@ async function savePassword() {
   }
 }
 
+async function activateLicense() {
+  if (!licenseKey.value.trim() || activating.value) return
+  activating.value = true
+  try {
+    const { data } = await subscriptionApi.activateLicense(licenseKey.value.trim())
+    subscription.value = data.subscription
+    licenseKey.value = ''
+    ui.toast(t('plans.activated'), 'success')
+  } catch (error) {
+    ui.toast(t(errorKey(error)), 'error')
+  } finally {
+    activating.value = false
+  }
+}
+
 async function copyPublicLink() {
   try {
     await navigator.clipboard.writeText(publicLink.value)
@@ -162,6 +187,45 @@ onMounted(load)
       </div>
     </section>
 
+
+    <section class="card" style="margin-bottom: 18px">
+      <div class="card-head">
+        <h2 class="card-title">{{ $t('plans.billing') }}</h2>
+        <span class="badge" :class="subscription?.status === 'active' ? 'is-completed' : 'is-cancelled'">
+          {{ $t(`plans.${subscription?.status || 'trial'}`) }}
+        </span>
+      </div>
+      <div class="card-body">
+        <div class="grid grid-2" style="gap: 14px">
+          <div>
+            <div class="cell-sub">{{ $t('plans.current') }}</div>
+            <div class="cell-main" style="font-size: 20px">
+              {{ subscription?.plan?.name || subscription?.plan_name || '—' }}
+            </div>
+            <p class="hint">
+              {{ $t('plans.validUntil') }}: {{ subscription?.current_period_end || '—' }} ·
+              {{ $t('plans.daysLeft') }}: {{ subscription?.days_left ?? '—' }}
+            </p>
+            <div class="row" style="flex-wrap: wrap; gap: 8px">
+              <span class="badge">{{ $t('plans.limitStaff') }}: {{ subscription?.plan?.max_staff ?? '—' }}</span>
+              <span class="badge">{{ $t('plans.limitProducts') }}: {{ subscription?.plan?.max_products ?? '—' }}</span>
+              <span class="badge">{{ $t('plans.limitTables') }}: {{ subscription?.plan?.max_tables ?? '—' }}</span>
+            </div>
+          </div>
+          <div class="field">
+            <label class="label">{{ $t('plans.licenseKey') }}</label>
+            <input :value="subscription?.license_key || ''" class="input" readonly />
+            <div class="row" v-if="canEdit" style="margin-top: 8px">
+              <input v-model="licenseKey" class="input" :placeholder="$t('plans.licenseKey')" />
+              <button class="btn btn-secondary" type="button" :disabled="activating" @click="activateLicense">
+                {{ $t('plans.activate') }}
+              </button>
+            </div>
+            <span class="hint">{{ $t('plans.renewHint') }}</span>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <div class="grid grid-2">
       <section class="card" v-if="form">

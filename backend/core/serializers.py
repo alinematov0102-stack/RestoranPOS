@@ -9,11 +9,17 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from .models import (
+    Attendance,
     AuditLog,
     Category,
     Customer,
     Ingredient,
     Notification,
+    PlanInvoice,
+    Restaurant,
+    Shift,
+    Subscription,
+    SubscriptionPlan,
     Order,
     OrderItem,
     Payment,
@@ -87,12 +93,13 @@ class UserSerializer(LocalizedNameMixin, serializers.ModelSerializer):
             "salary_type",
             "salary_amount",
             "is_active",
+            "is_superuser",
             "extra_modules",
             "modules",
             "last_login",
             "password",
         ]
-        read_only_fields = ["last_login"]
+        read_only_fields = ["last_login", "is_superuser"]
 
     def get_modules(self, obj):
         from .permissions import user_modules

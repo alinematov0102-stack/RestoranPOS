@@ -111,6 +111,32 @@ export const systemApi = {
   audit: (params) => http.get('/audit-logs/', { params }),
 }
 
+export const hrApi = {
+  attendance: (params) => http.get('/attendance/', { params }),
+  saveAttendance: (payload) => http.post('/attendance/bulk/', payload),
+  shifts: (params) => http.get('/shifts/', { params }),
+  createShift: (payload) => http.post('/shifts/', payload),
+  removeShift: (id) => http.delete(`/shifts/${id}/`),
+  payroll: (params) => http.get('/hr/payroll/', { params }),
+}
+
+export const tenantApi = {
+  list: () => http.get('/tenants/'),
+  create: (payload) => http.post('/tenants/', payload),
+  update: (id, payload) => http.patch(`/tenants/${id}/`, payload),
+  toggle: (id) => http.post(`/tenants/${id}/toggle-active/`),
+  renew: (id, payload) => http.post(`/tenants/${id}/renew/`, payload),
+  rotateLicense: (id) => http.post(`/tenants/${id}/license/`),
+  plans: () => http.get('/plans/'),
+}
+
+export const subscriptionApi = {
+  get: () => http.get('/subscription/'),
+  renew: (payload) => http.post('/subscription/', payload),
+  activateLicense: (licenseKey) => http.post('/subscription/license/', { license_key: licenseKey }),
+  help: () => http.get('/help/'),
+}
+
 export const publicApi = {
   menu: (params) => http.get('/public/menu/', { params }),
   table: (token) => http.get(`/public/tables/${token}/`),

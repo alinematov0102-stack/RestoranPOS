@@ -49,6 +49,13 @@ class LoginView(APIView):
             return Response({"detail": "Invalid username or password."}, status=status.HTTP_401_UNAUTHORIZED)
         if not user.is_active:
             return Response({"detail": "This account is disabled."}, status=status.HTTP_403_FORBIDDEN)
+        restaurant = getattr(user, "restaurant", None)
+        if restaurant is not None and not restaurant.is_active:
+            return Response({"detail": "Bu restoran vaqtincha to'xtatilgan."}, status=status.HTTP_403_FORBIDDEN)
+        if restaurant is not None:
+            from ..subscriptions import ensure_subscription
+
+            ensure_subscription(restaurant)
 
         audit(user, "auth.login", "User", user.id, {"username": user.username}, request)
         return Response(
@@ -73,13 +80,24 @@ class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        settings_obj = RestaurantSettings.load()
+        from ..subscriptions import plan_snapshot
+
+        restaurant = getattr(request.user, "restaurant", None)
+        settings_obj = RestaurantSettings.load(restaurant)
         return Response(
             {
                 "user": UserSerializer(request.user).data,
                 "modules": user_modules(request.user),
                 "settings": SettingsSerializer(settings_obj).data,
                 "home": home_for(request.user.role),
+                "restaurant": {
+                    "id": restaurant.id,
+                    "name": restaurant.name,
+                    "slug": restaurant.slug,
+                }
+                if restaurant
+                else None,
+                "subscription": plan_snapshot(restaurant) if restaurant else None,
             }
         )
 

@@ -33,12 +33,17 @@ const navItems = [
   { name: 'finance', module: 'finance', icon: 'finance' },
   { name: 'reports', module: 'reports', icon: 'reports' },
   { name: 'staff', module: 'staff', icon: 'staff' },
+  { name: 'hr', module: 'hr', icon: 'staff' },
+  { name: 'tenants', module: 'tenants', icon: 'dashboard', platformOnly: true },
   { name: 'audit', module: 'audit', icon: 'audit' },
   { name: 'backup', module: 'backup', icon: 'backup' },
   { name: 'settings', module: 'settings', icon: 'settings' },
+  { name: 'help', module: 'help', icon: 'help' },
 ]
 
-const visibleNav = computed(() => navItems.filter((item) => auth.hasModule(item.module)))
+const visibleNav = computed(() =>
+  navItems.filter((item) => auth.hasModule(item.module) && (!item.platformOnly || auth.user?.is_superuser)),
+)
 const pageLabel = computed(() => (route.meta.nav ? i18n.global.t(`nav.${route.meta.nav}`) : ''))
 const roleLabel = computed(() => (auth.user ? i18n.global.t(`roles.${auth.user.role}`) : ''))
 const connectionState = computed(() => realtime.status)

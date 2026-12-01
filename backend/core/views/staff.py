@@ -30,7 +30,16 @@ class StaffViewSet(viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
-        user = serializer.save()
+        from ..subscriptions import plan_limit
+        from ..tenancy import get_current_restaurant
+
+        restaurant = get_current_restaurant() or getattr(self.request.user, "restaurant", None)
+        limit = plan_limit(restaurant, "max_staff") if restaurant else None
+        if limit is not None and User.objects.filter(restaurant=restaurant, is_active=True).count() >= limit:
+            raise ValidationError(
+                {"detail": f"Tarifingizda {limit} ta xodim chegarasi bor. Xodim qo'shish uchun tarifni oshiring."}
+            )
+        user = serializer.save(restaurant=restaurant)
         audit(self.request.user, "staff.created", "User", user.id, {"role": user.role}, self.request)
 
     def perform_update(self, serializer):

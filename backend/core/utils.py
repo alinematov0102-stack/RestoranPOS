@@ -88,9 +88,12 @@ def get_client_ip(request):
 
 def audit(user, action, entity="", entity_id="", data=None, request=None):
     from .models import AuditLog
+    from .tenancy import current_restaurant_id, get_current_restaurant
 
     try:
+        restaurant = get_current_restaurant() or getattr(user, "restaurant", None)
         AuditLog.objects.create(
+            restaurant=restaurant,
             actor=user if getattr(user, "is_authenticated", False) else None,
             action=action,
             entity=entity,

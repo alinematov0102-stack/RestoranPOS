@@ -7,8 +7,13 @@ from .models import Category, Product, RestaurantSettings, RestaurantTable
 
 
 def _bump(name):
+    from .tenancy import get_current_restaurant
+
+    restaurant = get_current_restaurant()
+    tenant = restaurant.pk if restaurant else 0
     try:
-        cache.set(f"restoran3d:{name}:version", cache.get(f"restoran3d:{name}:version", 0) + 1, timeout=None)
+        key = f"restoran3d:{tenant}:{name}:version"
+        cache.set(key, cache.get(key, 0) + 1, timeout=None)
     except Exception:  # pragma: no cover - cache backend hiccup must not break writes
         pass
 

@@ -78,7 +78,11 @@ def broadcast_notification(notification):
 
 
 def notify(title, body="", kind="info", data=None, user=None):
-    notification = Notification.objects.create(title=title, body=body, kind=kind, data=data or {}, user=user)
+    from .tenancy import current_restaurant_id
+
+    notification = Notification.objects.create(
+        title=title, body=body, kind=kind, data=data or {}, user=user, restaurant_id=current_restaurant_id()
+    )
     broadcast_notification(notification)
     return notification
 
@@ -241,7 +245,10 @@ def create_order(data, user=None, source=Order.Source.POS, request=None):
     customer = _resolve_customer(data)
     settings_obj = RestaurantSettings.load()
 
+    from .tenancy import current_restaurant_id
+
     order = Order(
+        restaurant_id=current_restaurant_id(),
         client_uuid=client_uuid,
         type=order_type,
         source=source,

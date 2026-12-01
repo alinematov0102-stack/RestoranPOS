@@ -34,3 +34,5 @@ from .public import (  # noqa: F401
     PublicReservationView,
     PublicTableView,
 )
+from .hr import AttendanceViewSet, PayrollView, ShiftViewSet  # noqa: F401
+from .tenants import HelpView, LicenseActivateView, PlanViewSet, RestaurantViewSet, SubscriptionView  # noqa: F401

@@ -1,0 +1,134 @@
+"""Serializers for multi-tenant platform, plans and HR."""
+from rest_framework import serializers
+
+from .models import Attendance, PlanInvoice, Product, Restaurant, RestaurantTable, Shift, Subscription, SubscriptionPlan, User
+
+
+class SubscriptionPlanSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SubscriptionPlan
+        fields = [
+            "id",
+            "code",
+            "name",
+            "tier",
+            "price_monthly",
+            "max_staff",
+            "max_products",
+            "max_tables",
+            "modules",
+            "features",
+            "sort_order",
+            "is_active",
+        ]
+
+
+class PlanInvoiceSerializer(serializers.ModelSerializer):
+    plan_name = serializers.CharField(source="plan.name", read_only=True)
+
+    class Meta:
+        model = PlanInvoice
+        fields = [
+            "id",
+            "plan",
+            "plan_name",
+            "amount",
+            "months",
+            "period_start",
+            "period_end",
+            "status",
+            "method",
+            "reference",
+            "created_at",
+        ]
+
+
+class RestaurantSerializer(serializers.ModelSerializer):
+    subscription = serializers.SerializerMethodField()
+    stats = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Restaurant
+        fields = [
+            "id",
+            "name",
+            "slug",
+            "owner_name",
+            "phone",
+            "email",
+            "address",
+            "is_active",
+            "created_at",
+            "subscription",
+            "stats",
+        ]
+        extra_kwargs = {"slug": {"required": False, "allow_blank": True}}
+
+    def get_subscription(self, obj):
+        subscription = Subscription.objects.filter(restaurant=obj).select_related("plan").first()
+        return subscription.as_payload if subscription else None
+
+    def get_stats(self, obj):
+        return {
+            "staff": User.objects.filter(restaurant=obj).count(),
+            "products": Product.objects.filter(restaurant=obj, is_active=True).count(),
+            "tables": RestaurantTable.objects.filter(restaurant=obj).count(),
+        }
+
+
+class AttendanceSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source="user.display_name", read_only=True)
+    hours = serializers.DecimalField(max_digits=6, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = Attendance
+        fields = [
+            "id",
+            "user",
+            "user_name",
+            "date",
+            "check_in",
+            "check_out",
+            "status",
+            "note",
+            "hours",
+            "created_at",
+        ]
+        read_only_fields = ["created_at"]
+
+    def validate(self, attrs):
+        check_in = attrs.get("check_in")
+        check_out = attrs.get("check_out")
+        if check_in and check_out and check_out <= check_in:
+            # Overnight shifts are allowed; only reject identical times.
+            if check_out == check_in:
+                raise serializers.ValidationError({"check_out": "Check-out must differ from check-in."})
+        return attrs
+
+
+class ShiftSerializer(serializers.ModelSerializer):
+    user_name = serializers.CharField(source="user.display_name", read_only=True)
+    hours = serializers.DecimalField(max_digits=6, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = Shift
+        fields = [
+            "id",
+            "user",
+            "user_name",
+            "date",
+            "start_time",
+            "end_time",
+            "role_note",
+            "is_published",
+            "hours",
+            "created_at",
+        ]
+        read_only_fields = ["created_at"]
+
+    def validate(self, attrs):
+        start = attrs.get("start_time")
+        end = attrs.get("end_time")
+        if start and end and start == end:
+            raise serializers.ValidationError({"end_time": "Shift must have a length."})
+        return attrs
