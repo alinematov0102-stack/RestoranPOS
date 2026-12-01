@@ -6,6 +6,7 @@ import { tenantApi } from '@/api'
 import { errorKey } from '@/api/http'
 import PageHeader from '@/components/PageHeader.vue'
 import ModalDialog from '@/components/ModalDialog.vue'
+import PasswordField from '@/components/PasswordField.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import i18n from '@/i18n'
 
@@ -17,7 +18,8 @@ const restaurants = ref([])
 const plans = ref([])
 const loading = ref(true)
 const isPlatform = computed(() => Boolean(auth.user?.is_superuser))
-const createOpen = ref(false)
+const formOpen = ref(false)
+const editingId = ref(null)
 const renewOpen = ref(false)
 const form = ref(null)
 const renew = ref(null)
@@ -45,9 +47,8 @@ async function load() {
   }
 }
 
-function openCreate() {
-  formErrors.value = {}
-  form.value = {
+function blankForm() {
+  return {
     name: '',
     slug: '',
     owner_name: '',
@@ -57,10 +58,41 @@ function openCreate() {
     admin_username: '',
     admin_password: '',
   }
-  createOpen.value = true
 }
 
-async function createRestaurant() {
+function openCreate() {
+  formErrors.value = {}
+  editingId.value = null
+  form.value = blankForm()
+  formOpen.value = true
+}
+
+function openEdit(restaurant) {
+  formErrors.value = {}
+  editingId.value = restaurant.id
+  form.value = {
+    ...blankForm(),
+    name: restaurant.name || '',
+    slug: restaurant.slug || '',
+    owner_name: restaurant.owner_name || '',
+    phone: restaurant.phone || '',
+    email: restaurant.email || '',
+    address: restaurant.address || '',
+  }
+  formOpen.value = true
+}
+
+function normalizeSlug(value) {
+  return (value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+}
+
+async function submitForm() {
   if (saving.value) return
   formErrors.value = {}
   const name = (form.value?.name || '').trim()
@@ -68,24 +100,34 @@ async function createRestaurant() {
     formErrors.value = { name: t('errors.validation') }
     return ui.toast(t('errors.validation'), 'error')
   }
-  const slug = (form.value.slug || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s_]+/g, '-')
-    .replace(/[^a-z0-9-]/g, '')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
-  const adminUsername = (form.value.admin_username || '').trim()
-  const adminPassword = form.value.admin_password || ''
-  if (Boolean(adminUsername) !== Boolean(adminPassword)) {
-    formErrors.value = { [adminUsername ? 'admin_password' : 'admin_username']: t('tenants.adminPair') }
-    return ui.toast(t('tenants.adminPair'), 'error')
+  const payload = {
+    name,
+    slug: normalizeSlug(form.value.slug),
+    owner_name: (form.value.owner_name || '').trim(),
+    phone: (form.value.phone || '').trim(),
+    email: (form.value.email || '').trim(),
+    address: (form.value.address || '').trim(),
+  }
+  if (!editingId.value) {
+    const adminUsername = (form.value.admin_username || '').trim()
+    const adminPassword = form.value.admin_password || ''
+    if (Boolean(adminUsername) !== Boolean(adminPassword)) {
+      formErrors.value = { [adminUsername ? 'admin_password' : 'admin_username']: t('tenants.adminPair') }
+      return ui.toast(t('tenants.adminPair'), 'error')
+    }
+    payload.admin_username = adminUsername
+    payload.admin_password = adminPassword
   }
   saving.value = true
   try {
-    await tenantApi.create({ ...form.value, name, slug, admin_username: adminUsername })
-    ui.toast(t('tenants.created'), 'success')
-    createOpen.value = false
+    if (editingId.value) {
+      await tenantApi.update(editingId.value, payload)
+      ui.toast(t('tenants.updated'), 'success')
+    } else {
+      await tenantApi.create(payload)
+      ui.toast(t('tenants.created'), 'success')
+    }
+    formOpen.value = false
     load()
   } catch (error) {
     formErrors.value = fieldMessages(error)
@@ -189,6 +231,9 @@ onMounted(load)
                   <a v-if="item.slug" class="btn btn-secondary btn-sm" :href="`/menu?slug=${item.slug}`" target="_blank" rel="noopener">
                     {{ $t('tenants.menuLink') }}
                   </a>
+                  <button v-if="isPlatform" class="btn btn-secondary btn-sm" type="button" @click="openEdit(item)">
+                    {{ $t('tenants.edit') }}
+                  </button>
                   <button v-if="isPlatform" class="btn btn-secondary btn-sm" type="button" @click="openRenew(item)">
                     {{ $t('tenants.renew') }}
                   </button>
@@ -213,7 +258,7 @@ onMounted(load)
     </section>
     <p class="hint mt-sm">{{ $t('tenants.platformHint') }}</p>
 
-    <ModalDialog v-if="createOpen" :title="$t('tenants.add')" @close="createOpen = false">
+    <ModalDialog v-if="formOpen" :title="editingId ? $t('tenants.editTitle') : $t('tenants.add')" @close="formOpen = false">
       <div v-if="form" class="form-grid">
         <div class="field">
           <label class="label">{{ $t('tenants.name') }}</label>
@@ -236,25 +281,30 @@ onMounted(load)
           <input v-model="form.phone" class="input" inputmode="tel" />
           <p v-if="formErrors.phone" class="field-error">{{ formErrors.phone }}</p>
         </div>
+        <div class="field">
+          <label class="label">{{ $t('tenants.email') }}</label>
+          <input v-model="form.email" class="input" type="email" autocomplete="off" />
+          <p v-if="formErrors.email" class="field-error">{{ formErrors.email }}</p>
+        </div>
         <div class="field span-2">
           <label class="label">{{ $t('tenants.address') }}</label>
           <input v-model="form.address" class="input" />
           <p v-if="formErrors.address" class="field-error">{{ formErrors.address }}</p>
         </div>
-        <div class="field">
+        <div v-if="!editingId" class="field">
           <label class="label">{{ $t('tenants.adminLogin') }}</label>
           <input v-model="form.admin_username" class="input" autocomplete="off" />
           <p v-if="formErrors.admin_username" class="field-error">{{ formErrors.admin_username }}</p>
         </div>
-        <div class="field">
+        <div v-if="!editingId" class="field">
           <label class="label">{{ $t('tenants.adminPassword') }}</label>
-          <input v-model="form.admin_password" type="password" class="input" autocomplete="new-password" />
+          <PasswordField v-model="form.admin_password" autocomplete="new-password" />
           <p v-if="formErrors.admin_password" class="field-error">{{ formErrors.admin_password }}</p>
         </div>
       </div>
       <template #footer>
-        <button class="btn btn-ghost" type="button" @click="createOpen = false">{{ $t('common.cancel') }}</button>
-        <button class="btn btn-primary" type="button" :disabled="saving" @click="createRestaurant">
+        <button class="btn btn-ghost" type="button" @click="formOpen = false">{{ $t('common.cancel') }}</button>
+        <button class="btn btn-primary" type="button" :disabled="saving" @click="submitForm">
           {{ $t('common.save') }}
         </button>
       </template>

@@ -204,92 +204,77 @@ def change_plan(subscription, plan, months=1, by=None, method="manual", referenc
     return subscription, invoice
 
 
-@transaction.atomic
-def activate_license(key, restaurant, by=None):
-    """Activate a licence key for this restaurant.
+def _start_trial(subscription, plan, today, note="Sinov muddati"):
+    """Reset a subscription onto a fresh trial with its own licence key."""
+    subscription.plan = plan
+    subscription.status = Subscription.Status.TRIAL
+    subscription.license_key = new_license_key(plan)
+    subscription.period_start = today
+    subscription.current_period_end = today + timedelta(days=TRIAL_DAYS)
+    subscription.note = note[:255]
+    subscription.save(
+        update_fields=[
+            "plan",
+            "status",
+            "license_key",
+            "period_start",
+            "current_period_end",
+            "note",
+            "updated_at",
+        ]
+    )
+    return subscription
 
-    A key belongs to one restaurant at a time. Activating a key that is still
-    bound to another restaurant transfers the licence here; the previous
-    restaurant falls back to a trial subscription with a fresh key so it keeps
-    a valid subscription row and its invoices.
+
+@transaction.atomic
+def activate_license(key, restaurant, allow_transfer=False):
+    """Bind a licence key to a restaurant.
+
+    A key belongs to one restaurant at a time. Moving it to a different
+    restaurant transfers the remaining period and is a platform-only operation
+    (``allow_transfer``); the previous restaurant keeps its invoices and falls
+    back to a trial with a fresh key. Returns
+    ``(subscription, error, previous_restaurant_name)``.
     """
     key = (key or "").strip().upper()
-    if not key:
-        return None, "invalid"
-    source = Subscription.objects.select_related("plan", "restaurant").filter(license_key=key).first()
+    source = find_license(key)
     if source is None:
-        return None, "invalid"
+        return None, "invalid", None
+    moving = source.restaurant_id != restaurant.pk
+    if moving and not allow_transfer:
+        return None, "used", None
 
     today = timezone.localdate()
     plan = source.plan
-    source_end = source.current_period_end or today
+    end = max(source.current_period_end or today, today + timedelta(days=30))
+    target = Subscription.objects.filter(restaurant=restaurant).first()
+    if target is not None and target.current_period_end and target.current_period_end > end:
+        end = target.current_period_end
 
-    target = source
-    if source.restaurant_id != restaurant.pk:
-        target = Subscription.objects.select_related("plan").filter(restaurant=restaurant).first()
-        trial_plan = default_plan() or plan
-        source.plan = trial_plan
-        source.status = Subscription.Status.TRIAL
-        source.license_key = new_license_key(trial_plan)
-        source.period_start = today
-        source.current_period_end = today + timedelta(days=TRIAL_DAYS)
-        source.note = f"Litsenziya {restaurant.name} restoraniga o‘tkazildi"[:255]
-        source.save(
-            update_fields=[
-                "plan",
-                "status",
-                "license_key",
-                "period_start",
-                "current_period_end",
-                "note",
-                "updated_at",
-            ]
-        )
+    previous = None
+    if moving:
+        previous = source.restaurant.name
+        _start_trial(source, default_plan() or plan, today, f"Litsenziya {restaurant.name} restoraniga o‘tkazildi")
 
-    end = source_end if source_end > today else today + timedelta(days=30)
     if target is None:
-        target = Subscription.objects.create(
+        return Subscription.objects.create(
             restaurant=restaurant,
             plan=plan,
             status=Subscription.Status.ACTIVE,
             license_key=key,
             period_start=today,
             current_period_end=end,
-        )
-    else:
-        start = target.period_start
-        if target.pk != source.pk and target.current_period_end and target.current_period_end > end:
-            # Keep whichever period runs longer.
-            end = target.current_period_end
-        elif end != target.current_period_end:
-            start = today
-        target.plan = plan
-        target.status = Subscription.Status.ACTIVE
-        target.license_key = key
-        target.period_start = start
-        target.current_period_end = end
-        target.note = ""
-        target.save(
-            update_fields=[
-                "plan",
-                "status",
-                "license_key",
-                "period_start",
-                "current_period_end",
-                "note",
-                "updated_at",
-            ]
-        )
-    ensure_subscription_default(restaurant, target)
-    return target, None
+        ), None, previous
 
-
-def ensure_subscription_default(restaurant, subscription):
-    """Keep one subscription row per restaurant after licence binding."""
-    existing = Subscription.objects.filter(restaurant=restaurant).exclude(pk=subscription.pk).first()
-    if existing:
-        existing.delete()
-    return subscription
+    target.plan = plan
+    target.status = Subscription.Status.ACTIVE
+    target.license_key = key
+    target.current_period_end = end
+    target.note = ""
+    target.save(
+        update_fields=["plan", "status", "license_key", "current_period_end", "note", "updated_at"]
+    )
+    return target, None, previous
 
 
 def plan_limit(restaurant, field):

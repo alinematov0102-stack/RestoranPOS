@@ -73,6 +73,26 @@ class RestaurantViewSet(viewsets.ModelViewSet):
         audit(self.request.user, "tenant.created", "Restaurant", restaurant.id, {"name": restaurant.name}, self.request)
         return Response(self.get_serializer(restaurant).data, status=status.HTTP_201_CREATED)
 
+    def perform_update(self, serializer):
+        if not is_platform_admin(self.request.user):
+            raise PermissionDenied("Only the platform owner can edit restaurants.")
+        restaurant = serializer.save()
+        settings_obj = RestaurantSettings.load(restaurant)
+        settings_obj.name = restaurant.name
+        settings_obj.public_slug = restaurant.slug
+        settings_obj.phone = restaurant.phone
+        settings_obj.email = restaurant.email
+        settings_obj.address = restaurant.address
+        settings_obj.save()
+        audit(
+            self.request.user,
+            "tenant.updated",
+            "Restaurant",
+            restaurant.id,
+            {"name": restaurant.name, "slug": restaurant.slug},
+            self.request,
+        )
+
     @action(detail=True, methods=["post"], url_path="toggle-active")
     def toggle_active(self, request, pk=None):
         if not is_platform_admin(request.user):
@@ -161,7 +181,11 @@ class SubscriptionView(APIView):
 
 
 class LicenseActivateView(APIView):
-    """Bind a licence key to the signed-in restaurant."""
+    """Bind a licence key to the signed-in restaurant.
+
+    A key already bound to another restaurant can only be transferred by the
+    platform owner; the transfer is written to the audit trail.
+    """
 
     permission_classes = [IsAuthenticated]
 
@@ -169,13 +193,29 @@ class LicenseActivateView(APIView):
         restaurant = get_current_restaurant() or getattr(request.user, "restaurant", None)
         if restaurant is None:
             raise ValidationError({"license_key": "Restoran topilmadi."})
-        if request.user.role != Role.ADMIN and not request.user.is_superuser:
+        if request.user.role != Role.ADMIN and not is_platform_admin(request.user):
             raise PermissionDenied("Faqat administrator litsenziyani faollashtira oladi.")
         key = (request.data.get("license_key") or "").strip()
-        subscription, error = activate_license(key, restaurant, by=request.user)
+        subscription, error, previous = activate_license(
+            key, restaurant, allow_transfer=is_platform_admin(request.user)
+        )
         if error == "invalid":
-            return Response({"license_key": "Litsenziya kaliti topilmadi."}, status=status.HTTP_400_BAD_REQUEST)
-        audit(request.user, "subscription.license_activated", "Subscription", subscription.id, {}, request)
+            return Response(
+                {"license_key": "Litsenziya kaliti topilmadi.", "code": "invalid"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if error == "used":
+            return Response(
+                {
+                    "license_key": "Bu kalit boshqa restoranga biriktirilgan. Faqat platforma administratori o‘tkaza oladi.",
+                    "code": "used",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        data = {"license_key": subscription.license_key}
+        if previous:
+            data["transferred_from"] = previous
+        audit(request.user, "subscription.license_activated", "Subscription", subscription.id, data, request)
         return Response({"subscription": plan_snapshot(restaurant)})
 
 

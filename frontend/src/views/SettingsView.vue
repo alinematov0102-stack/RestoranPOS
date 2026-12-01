@@ -145,8 +145,11 @@ async function activateLicense() {
     licenseKey.value = ''
     ui.toast(t('plans.activated'), 'success')
   } catch (error) {
-    const message = error?.response?.data?.license_key || error?.response?.data?.detail
-    if (typeof message === 'string' && message) licenseError.value = message
+    const data = error?.response?.data || {}
+    if (data.code === 'used') licenseError.value = t('plans.keyTaken')
+    else if (data.code === 'invalid') licenseError.value = t('plans.keyInvalid')
+    else if (typeof data.license_key === 'string' && data.license_key) licenseError.value = data.license_key
+    else if (typeof data.detail === 'string' && data.detail) licenseError.value = data.detail
     else ui.toast(t(errorKey(error)), 'error')
   } finally {
     activating.value = false
