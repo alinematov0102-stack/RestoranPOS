@@ -8,6 +8,7 @@ Management commands and migrations run without a tenant, so their querysets
 stay unfiltered and can see every restaurant.
 """
 import threading
+from contextlib import contextmanager
 
 from django.db import models
 
@@ -24,6 +25,47 @@ def get_current_restaurant():
 
 def clear_current_restaurant():
     set_current_restaurant(None)
+
+
+def in_request():
+    """True while a web request is being served (set by TenantMiddleware)."""
+    return bool(getattr(_state, "in_request", False))
+
+
+def tenancy_bypassed():
+    return bool(getattr(_state, "bypass", False))
+
+
+@contextmanager
+def unscoped_access():
+    """Explicitly allow cross-tenant queries for login and maintenance work.
+
+    Only authentication (a username must be resolved before the tenant is
+    known) and management jobs may use this. Normal request code never does.
+    """
+    previous = tenancy_bypassed()
+    _state.bypass = True
+    try:
+        yield
+    finally:
+        _state.bypass = previous
+
+
+def scope_to_tenant(queryset):
+    """Apply the active restaurant; refuse to widen scope inside a request.
+
+    Outside a request (management commands, migrations) rows stay unfiltered.
+    Inside a request with no selected restaurant, only unassigned rows are
+    returned, so a tenant can never read another tenant's data by omission.
+    """
+    if tenancy_bypassed():
+        return queryset
+    restaurant = get_current_restaurant()
+    if restaurant is not None:
+        return queryset.filter(restaurant=restaurant)
+    if not in_request():
+        return queryset
+    return queryset.filter(restaurant__isnull=True)
 
 
 def get_default_restaurant():
@@ -55,11 +97,7 @@ class TenantQuerySet(models.QuerySet):
 
 class TenantManager(models.Manager.from_queryset(TenantQuerySet)):
     def get_queryset(self):
-        qs = super().get_queryset()
-        restaurant = get_current_restaurant()
-        if restaurant is not None:
-            return qs.filter(restaurant=restaurant)
-        return qs
+        return scope_to_tenant(super().get_queryset())
 
 
 class TenantMiddleware:
@@ -69,8 +107,12 @@ class TenantMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        clear_current_restaurant()
+        _state.in_request = True
         try:
             return self.get_response(request)
         finally:
+            _state.in_request = False
+            # Clearing only on the way out keeps request-scoped state from
+            # leaking into the next request on this thread, while letting
+            # authentication (or a test client) select the tenant first.
             clear_current_restaurant()

@@ -557,7 +557,11 @@ class SalaryView(APIView):
     def get(self, request):
         date_from, date_to = date_range(request)
         payments = Transaction.objects.filter(
-            employee__isnull=False, occurred_on__gte=date_from, occurred_on__lte=date_to
+            type=Transaction.Type.EXPENSE,
+            category="salary",
+            employee__isnull=False,
+            occurred_on__gte=date_from,
+            occurred_on__lte=date_to,
         ).select_related("employee")
         paid_by_employee = {
             row["employee"]: row["total"]
@@ -567,7 +571,7 @@ class SalaryView(APIView):
         for row in payments.values("salary_kind").annotate(total=money_sum("amount")):
             if row["salary_kind"] in by_kind:
                 by_kind[row["salary_kind"]] = row["total"]
-        total_paid = sum(paid_by_employee.values(), ZERO)
+        total_paid = sum(paid_by_employee.values(), ZERO).quantize(Decimal("0.01"))
         staff = User.objects.filter(is_active=True).order_by("role", "full_name", "username")
         return Response(
             {
@@ -581,14 +585,16 @@ class SalaryView(APIView):
                         "role": user.role,
                         "salary_type": user.salary_type,
                         "salary_amount": str(user.salary_amount),
-                        "paid": str(paid_by_employee.get(user.id, ZERO)),
+                        "paid": str(paid_by_employee.get(user.id, ZERO).quantize(Decimal("0.01"))),
                     }
                     for user in staff
                 ],
                 "totals": {
                     "paid": str(total_paid),
                     "count": payments.count(),
-                    "by_kind": {kind: str(value) for kind, value in by_kind.items()},
+                    "by_kind": {
+                        kind: str(value.quantize(Decimal("0.01"))) for kind, value in by_kind.items()
+                    },
                 },
                 "payments": [
                     {
@@ -652,7 +658,12 @@ class SalaryDetailView(APIView):
     def delete(self, request, pk):
         if request.user.role not in (Role.ADMIN, Role.MANAGER):
             raise PermissionDenied("Only managers and admins can delete salary payments.")
-        payment = Transaction.objects.filter(pk=pk, employee__isnull=False).first()
+        payment = Transaction.objects.filter(
+            pk=pk,
+            type=Transaction.Type.EXPENSE,
+            category="salary",
+            employee__isnull=False,
+        ).first()
         if not payment:
             raise ValidationError({"detail": "Salary payment not found."})
         audit(

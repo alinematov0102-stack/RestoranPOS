@@ -15,10 +15,11 @@ class StaffViewSet(viewsets.ModelViewSet):
     module = "staff"
     serializer_class = UserSerializer
     pagination_class = None
-    queryset = User.objects.all().order_by("role", "full_name", "username")
 
     def get_queryset(self):
-        qs = super().get_queryset()
+        # Evaluate the tenant filter per request; a class-level queryset would
+        # be built once at import time, before any restaurant is selected.
+        qs = User.objects.all().order_by("role", "full_name", "username")
         params = self.request.query_params
         if params.get("role"):
             qs = qs.filter(role=params["role"])

@@ -19,7 +19,7 @@ from ..subscriptions import (
     plan_snapshot,
     seed_plans,
 )
-from ..tenancy import get_current_restaurant
+from ..tenancy import get_current_restaurant, unscoped_access
 from ..utils import audit
 
 
@@ -61,8 +61,9 @@ class RestaurantViewSet(viewsets.ModelViewSet):
             admin_username = (self.request.data.get("admin_username") or "").strip()
             admin_password = self.request.data.get("admin_password") or ""
             if admin_username and admin_password:
-                if User.objects.filter(username=admin_username).exists():
-                    raise ValidationError({"admin_username": "Bu login allaqachon band."})
+                with unscoped_access():
+                    if User.objects.filter(username=admin_username).exists():
+                        raise ValidationError({"admin_username": "Bu login allaqachon band."})
                 User.objects.create_user(
                     username=admin_username,
                     password=admin_password,
@@ -111,13 +112,52 @@ class RestaurantViewSet(viewsets.ModelViewSet):
         plan = SubscriptionPlan.objects.filter(pk=request.data.get("plan")).first()
         if plan is None:
             raise ValidationError({"plan": "Tarif topilmadi."})
+        mode = request.data.get("mode") or "extend"
+        if mode not in ("extend", "set"):
+            raise ValidationError({"mode": "Noto'g'ri rejim. extend yoki set bo'lishi kerak."})
         subscription = ensure_subscription(restaurant, plan)
         months = request.data.get("months") or 1
         subscription, invoice = change_plan(
-            subscription, plan, months=months, by=request.user, method=request.data.get("method") or "manual"
+            subscription,
+            plan,
+            months=months,
+            by=request.user,
+            method=request.data.get("method") or "manual",
+            mode=mode,
         )
-        audit(request.user, "tenant.renewed", "Subscription", subscription.id, {"plan": plan.code}, request)
-        return Response({"subscription": subscription.as_payload, "invoice": PlanInvoiceSerializer(invoice).data})
+        audit(
+            request.user,
+            "tenant.renewed" if mode == "extend" else "tenant.duration_set",
+            "Subscription",
+            subscription.id,
+            {"plan": plan.code, "months": months, "mode": mode},
+            request,
+        )
+        return Response(
+            {
+                "subscription": subscription.as_payload,
+                "invoice": PlanInvoiceSerializer(invoice).data if invoice else None,
+            }
+        )
+
+    @action(detail=True, methods=["delete"], url_path="subscription")
+    def delete_subscription(self, request, pk=None):
+        if not is_platform_admin(request.user):
+            raise PermissionDenied("Only the platform owner can delete a subscription.")
+        restaurant = self.get_object()
+        subscription = Subscription.objects.filter(restaurant=restaurant).first()
+        if subscription is None:
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        audit(
+            request.user,
+            "tenant.subscription_deleted",
+            "Subscription",
+            subscription.id,
+            {"plan": subscription.plan.code if subscription.plan_id else None},
+            request,
+        )
+        subscription.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["post"], url_path="license")
     def rotate_license(self, request, pk=None):
@@ -131,16 +171,38 @@ class RestaurantViewSet(viewsets.ModelViewSet):
         return Response({"license_key": subscription.license_key})
 
 
-class PlanViewSet(viewsets.ReadOnlyModelViewSet):
-    """Public plan catalogue used by the pricing screen and tenant editor."""
+class PlanViewSet(viewsets.ModelViewSet):
+    """Public plan catalogue; only the platform owner may edit prices."""
 
     permission_classes = [IsAuthenticated]
     serializer_class = SubscriptionPlanSerializer
     pagination_class = None
+    http_method_names = ["get", "patch", "put", "head", "options"]
 
     def get_queryset(self):
         seed_plans()
         return SubscriptionPlan.objects.filter(is_active=True)
+
+    def update(self, request, *args, **kwargs):
+        if not is_platform_admin(request.user):
+            raise PermissionDenied("Only the platform owner can edit plans.")
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        if not is_platform_admin(request.user):
+            raise PermissionDenied("Only the platform owner can edit plans.")
+        return super().partial_update(request, *args, **kwargs)
+
+    def perform_update(self, serializer):
+        plan = serializer.save()
+        audit(
+            self.request.user,
+            "plan.updated",
+            "SubscriptionPlan",
+            plan.id,
+            {"price_monthly": str(plan.price_monthly), "trial_days": plan.trial_days},
+            self.request,
+        )
 
 
 class SubscriptionView(APIView):

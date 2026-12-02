@@ -70,6 +70,7 @@ DEFAULT_PLANS = [
         "name": "Basic",
         "tier": SubscriptionPlan.Tier.BASIC,
         "price_monthly": Decimal("299000"),
+        "trial_days": 20,
         "max_staff": 5,
         "max_products": 60,
         "max_tables": 10,
@@ -87,6 +88,7 @@ DEFAULT_PLANS = [
         "name": "Standard",
         "tier": SubscriptionPlan.Tier.STANDARD,
         "price_monthly": Decimal("599000"),
+        "trial_days": 14,
         "max_staff": 20,
         "max_products": 300,
         "max_tables": 40,
@@ -104,6 +106,7 @@ DEFAULT_PLANS = [
         "name": "Premium",
         "tier": SubscriptionPlan.Tier.PREMIUM,
         "price_monthly": Decimal("999000"),
+        "trial_days": 10,
         "max_staff": 200,
         "max_products": 5000,
         "max_tables": 200,
@@ -120,15 +123,29 @@ DEFAULT_PLANS = [
 
 TRIAL_DAYS = 14
 
+# Platform owner may edit these two values; seed_plans must not overwrite them.
+PLAN_EDITABLE_FIELDS = ("price_monthly", "trial_days")
+PLAN_SEED_FIELDS = (
+    "name",
+    "tier",
+    "max_staff",
+    "max_products",
+    "max_tables",
+    "modules",
+    "features",
+    "sort_order",
+)
+
 
 def seed_plans():
-    """Create or refresh the three plans; safe to call on every deploy."""
+    """Create plans and refresh their limits without overwriting prices."""
     plans = []
     for row in DEFAULT_PLANS:
-        plan, _ = SubscriptionPlan.objects.update_or_create(
-            code=row["code"],
-            defaults={key: value for key, value in row.items() if key != "code"},
-        )
+        plan, created = SubscriptionPlan.objects.get_or_create(code=row["code"], defaults=row)
+        if not created:
+            for key in PLAN_SEED_FIELDS:
+                setattr(plan, key, row[key])
+            plan.save(update_fields=list(PLAN_SEED_FIELDS))
         plans.append(plan)
     return plans
 
@@ -142,6 +159,11 @@ def new_license_key(plan=None):
     tier = (plan.tier if plan else "pro")[:3].upper()
     body = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(20))
     return f"R3D-{tier}-{body[:5]}-{body[5:10]}-{body[10:15]}-{body[15:20]}"
+
+
+def plan_trial_days(plan):
+    """Free days for a plan; older rows without the field get the default."""
+    return max(1, int(getattr(plan, "trial_days", 0) or TRIAL_DAYS))
 
 
 def find_license(key):
@@ -166,16 +188,31 @@ def ensure_subscription(restaurant, plan=None):
         status=Subscription.Status.TRIAL,
         license_key=new_license_key(plan),
         period_start=today,
-        current_period_end=today + timedelta(days=TRIAL_DAYS),
+        current_period_end=today + timedelta(days=plan_trial_days(plan)),
         note="Sinov muddati",
     )
 
 
 @transaction.atomic
-def change_plan(subscription, plan, months=1, by=None, method="manual", reference=""):
-    """Renew or upgrade a subscription and record the invoice."""
+def change_plan(subscription, plan, months=1, by=None, method="manual", reference="", mode="extend"):
+    """Renew or upgrade a subscription and record the invoice.
+
+    ``mode="extend"`` adds months after the current end and records a payment;
+    ``mode="set"`` replaces the period from today (for example two months were
+    activated by mistake and must become one) without booking a fake payment.
+    """
     months = max(1, min(int(months or 1), 36))
     today = timezone.localdate()
+    if mode == "set":
+        subscription.plan = plan
+        subscription.status = Subscription.Status.ACTIVE
+        subscription.period_start = today
+        subscription.current_period_end = today + timedelta(days=30 * months)
+        subscription.note = ""
+        subscription.save(
+            update_fields=["plan", "status", "period_start", "current_period_end", "note", "updated_at"]
+        )
+        return subscription, None
     start = today
     if subscription.current_period_end and subscription.current_period_end > today:
         start = subscription.current_period_end
@@ -210,7 +247,7 @@ def _start_trial(subscription, plan, today, note="Sinov muddati"):
     subscription.status = Subscription.Status.TRIAL
     subscription.license_key = new_license_key(plan)
     subscription.period_start = today
-    subscription.current_period_end = today + timedelta(days=TRIAL_DAYS)
+    subscription.current_period_end = today + timedelta(days=plan_trial_days(plan))
     subscription.note = note[:255]
     subscription.save(
         update_fields=[

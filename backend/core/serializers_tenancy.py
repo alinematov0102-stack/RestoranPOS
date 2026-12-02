@@ -13,6 +13,7 @@ class SubscriptionPlanSerializer(serializers.ModelSerializer):
             "name",
             "tier",
             "price_monthly",
+            "trial_days",
             "max_staff",
             "max_products",
             "max_tables",
@@ -21,6 +22,16 @@ class SubscriptionPlanSerializer(serializers.ModelSerializer):
             "sort_order",
             "is_active",
         ]
+
+    def validate_price_monthly(self, value):
+        if value < 0:
+            raise serializers.ValidationError("Oylik narx manfiy bo'lishi mumkin emas.")
+        return value
+
+    def validate_trial_days(self, value):
+        if not 0 <= value <= 365:
+            raise serializers.ValidationError("Bepul kunlar 0 va 365 orasida bo'lishi kerak.")
+        return value
 
 
 class PlanInvoiceSerializer(serializers.ModelSerializer):

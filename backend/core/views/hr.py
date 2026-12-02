@@ -65,6 +65,13 @@ class AttendanceViewSet(viewsets.ModelViewSet):
             user_id = row.get("user")
             if not user_id:
                 continue
+            # The manager is tenant-scoped, so a staff member from another
+            # restaurant is not found and the row is rejected instead of
+            # being written into the current restaurant.
+            if not User.objects.filter(pk=user_id).exists():
+                raise ValidationError(
+                    {"rows": f"Xodim {user_id} bu restoranga tegishli emas."}
+                )
             Attendance.objects.update_or_create(
                 user_id=user_id,
                 date=day,
@@ -125,7 +132,11 @@ class PayrollView(APIView):
         paid = {
             row["employee"]: row["total"]
             for row in Transaction.objects.filter(
-                employee__isnull=False, occurred_on__gte=date_from, occurred_on__lte=date_to
+                type=Transaction.Type.EXPENSE,
+                category="salary",
+                employee__isnull=False,
+                occurred_on__gte=date_from,
+                occurred_on__lte=date_to,
             )
             .values("employee")
             .annotate(total=Sum("amount"))
@@ -141,7 +152,7 @@ class PayrollView(APIView):
             else:
                 expected = user.salary_amount
             expected = expected.quantize(Decimal("0.01"))
-            paid_amount = paid.get(user.id, ZERO)
+            paid_amount = paid.get(user.id, ZERO).quantize(Decimal("0.01"))
             rows.append(
                 {
                     "id": user.id,
@@ -164,7 +175,7 @@ class PayrollView(APIView):
                 "rows": rows,
                 "totals": {
                     "expected": str(sum((Decimal(row["expected"]) for row in rows), ZERO)),
-                    "paid": str(sum((Decimal(row["paid"]) for row in rows), ZERO)),
+                    "paid": str(sum((Decimal(row["paid"]) for row in rows), ZERO).quantize(Decimal("0.01"))),
                     "balance": str(sum((Decimal(row["balance"]) for row in rows), ZERO)),
                 },
             }

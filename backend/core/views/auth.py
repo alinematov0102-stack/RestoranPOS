@@ -8,6 +8,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from ..models import RestaurantSettings, Role, User
 from ..permissions import user_modules
 from ..serializers import LoginSerializer, PasswordChangeSerializer, SettingsSerializer, UserSerializer
+from ..tenancy import unscoped_access
 from ..utils import audit
 
 
@@ -37,14 +38,17 @@ class LoginView(APIView):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         username = serializer.validated_data["username"].strip()
-        user = authenticate(
-            request, username=username, password=serializer.validated_data["password"]
-        )
-        if user is None:
-            # Allow login by phone number as well.
-            account = User.objects.filter(phone=username).first()
-            if account:
-                user = authenticate(request, username=account.username, password=serializer.validated_data["password"])
+        with unscoped_access():
+            user = authenticate(
+                request, username=username, password=serializer.validated_data["password"]
+            )
+            if user is None:
+                # Allow login by phone number as well.
+                account = User.objects.filter(phone=username).first()
+                if account:
+                    user = authenticate(
+                        request, username=account.username, password=serializer.validated_data["password"]
+                    )
         if user is None:
             return Response({"detail": "Invalid username or password."}, status=status.HTTP_401_UNAUTHORIZED)
         if not user.is_active:

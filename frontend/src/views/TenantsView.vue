@@ -16,6 +16,8 @@ const t = (key) => i18n.global.t(key)
 
 const restaurants = ref([])
 const plans = ref([])
+const planDrafts = ref([])
+const planSaving = ref(null)
 const loading = ref(true)
 const isPlatform = computed(() => Boolean(auth.user?.is_superuser))
 const formOpen = ref(false)
@@ -40,6 +42,12 @@ async function load() {
     const [listRes, planRes] = await Promise.all([tenantApi.list(), tenantApi.plans()])
     restaurants.value = listRes.data.results || listRes.data
     plans.value = planRes.data.results || planRes.data
+    planDrafts.value = plans.value.map((plan) => ({
+      id: plan.id,
+      name: plan.name,
+      price_monthly: Number(plan.price_monthly),
+      trial_days: plan.trial_days ?? 14,
+    }))
   } catch (error) {
     ui.toast(t(errorKey(error)), 'error')
   } finally {
@@ -139,7 +147,13 @@ async function submitForm() {
 }
 
 function openRenew(restaurant) {
-  renew.value = { id: restaurant.id, plan: plans.value[0]?.id || '', months: 1 }
+  renew.value = {
+    id: restaurant.id,
+    plan: restaurant.subscription?.plan?.id || plans.value[0]?.id || '',
+    months: 1,
+    mode: 'extend',
+    hasSubscription: Boolean(restaurant.subscription),
+  }
   renewOpen.value = true
 }
 
@@ -147,14 +161,49 @@ async function saveRenew() {
   if (!renew.value?.plan) return ui.toast(t('errors.validation'), 'error')
   saving.value = true
   try {
-    await tenantApi.renew(renew.value.id, { plan: renew.value.plan, months: renew.value.months })
-    ui.toast(t('common.saved'), 'success')
+    await tenantApi.renew(renew.value.id, {
+      plan: renew.value.plan,
+      months: renew.value.months,
+      mode: renew.value.mode,
+    })
+    ui.toast(t(renew.value.mode === 'set' ? 'tenants.durationUpdated' : 'common.saved'), 'success')
     renewOpen.value = false
     load()
   } catch (error) {
     ui.toast(t(errorKey(error)), 'error')
   } finally {
     saving.value = false
+  }
+}
+
+async function removeSubscription() {
+  if (!window.confirm(t('tenants.deleteSubscriptionConfirm'))) return
+  saving.value = true
+  try {
+    await tenantApi.deleteSubscription(renew.value.id)
+    ui.toast(t('tenants.subscriptionDeleted'), 'success')
+    renewOpen.value = false
+    load()
+  } catch (error) {
+    ui.toast(t(errorKey(error)), 'error')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function savePlan(plan) {
+  planSaving.value = plan.id
+  try {
+    await tenantApi.updatePlan(plan.id, {
+      price_monthly: plan.price_monthly,
+      trial_days: plan.trial_days,
+    })
+    ui.toast(t('plans.saved'), 'success')
+    load()
+  } catch (error) {
+    ui.toast(t(errorKey(error)), 'error')
+  } finally {
+    planSaving.value = null
   }
 }
 
@@ -258,6 +307,35 @@ onMounted(load)
     </section>
     <p class="hint mt-sm">{{ $t('tenants.platformHint') }}</p>
 
+    <section v-if="isPlatform" class="card" style="margin-top: 16px">
+      <h2 style="margin-bottom: 4px">{{ $t('plans.editTitle') }}</h2>
+      <p class="hint" style="margin-bottom: 12px">{{ $t('plans.editHint') }}</p>
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr>
+              <th>{{ $t('plans.title') }}</th>
+              <th>{{ $t('plans.priceMonthly') }}</th>
+              <th>{{ $t('plans.trialDays') }}</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="plan in planDrafts" :key="plan.id">
+              <td class="cell-main">{{ plan.name }}</td>
+              <td><input v-model.number="plan.price_monthly" class="input" type="number" min="0" step="1000" /></td>
+              <td><input v-model.number="plan.trial_days" class="input" type="number" min="0" max="365" /></td>
+              <td>
+                <button class="btn btn-secondary btn-sm" type="button" :disabled="planSaving === plan.id" @click="savePlan(plan)">
+                  {{ $t('common.save') }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <ModalDialog v-if="formOpen" :title="editingId ? $t('tenants.editTitle') : $t('tenants.add')" @close="formOpen = false">
       <div v-if="form" class="form-grid">
         <div class="field">
@@ -321,11 +399,27 @@ onMounted(load)
           </select>
         </div>
         <div class="field span-2">
+          <label class="label">{{ $t('tenants.durationMode') }}</label>
+          <select v-model="renew.mode" class="select">
+            <option value="extend">{{ $t('tenants.modeExtend') }}</option>
+            <option value="set">{{ $t('tenants.modeSet') }}</option>
+          </select>
+        </div>
+        <div class="field span-2">
           <label class="label">{{ $t('plans.months') }}</label>
           <input v-model.number="renew.months" type="number" min="1" max="36" class="input" />
         </div>
       </div>
       <template #footer>
+        <button
+          v-if="renew.hasSubscription"
+          class="btn btn-danger"
+          type="button"
+          :disabled="saving"
+          @click="removeSubscription"
+        >
+          {{ $t('tenants.deleteSubscription') }}
+        </button>
         <button class="btn btn-ghost" type="button" @click="renewOpen = false">{{ $t('common.cancel') }}</button>
         <button class="btn btn-primary" type="button" :disabled="saving" @click="saveRenew">
           {{ $t('plans.renew') }}

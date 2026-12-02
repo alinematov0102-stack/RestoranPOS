@@ -8,7 +8,7 @@ from django.db import models, transaction
 from django.utils import timezone
 from django.utils.text import slugify
 
-from .tenancy import TenantManager, current_restaurant_id, get_current_restaurant
+from .tenancy import TenantManager, current_restaurant_id, scope_to_tenant
 
 
 class Role(models.TextChoices):
@@ -64,6 +64,9 @@ class SubscriptionPlan(models.Model):
     name = models.CharField(max_length=80)
     tier = models.CharField(max_length=20, choices=Tier.choices, default=Tier.BASIC)
     price_monthly = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    trial_days = models.PositiveSmallIntegerField(
+        default=14, help_text="Free days granted when a new restaurant starts its trial."
+    )
     max_staff = models.PositiveIntegerField(default=5)
     max_products = models.PositiveIntegerField(default=50)
     max_tables = models.PositiveIntegerField(default=10)
@@ -91,6 +94,7 @@ class SubscriptionPlan(models.Model):
             "name": self.name,
             "tier": self.tier,
             "price_monthly": str(self.price_monthly),
+            "trial_days": self.trial_days,
             "max_staff": self.max_staff,
             "max_products": self.max_products,
             "max_tables": self.max_tables,
@@ -221,9 +225,7 @@ class TenantSubject(models.Model):
 
 class TenantUserManager(DjangoUserManager):
     def get_queryset(self):
-        qs = super().get_queryset()
-        restaurant = get_current_restaurant()
-        return qs.filter(restaurant=restaurant) if restaurant is not None else qs
+        return scope_to_tenant(super().get_queryset())
 
 
 class User(TenantModel, AbstractUser):

@@ -3,7 +3,7 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
-from .tenancy import set_current_restaurant
+from .tenancy import set_current_restaurant, unscoped_access
 
 # Paths that stay usable when a subscription has expired.
 ALLOWED_PREFIXES = (
@@ -40,7 +40,10 @@ def subscription_problem(restaurant):
 
 class TenantJWTAuthentication(JWTAuthentication):
     def authenticate(self, request):
-        result = super().authenticate(request)
+        # The JWT payload only carries the user id; the tenant is unknown
+        # until the user is loaded, so this lookup must ignore tenant scoping.
+        with unscoped_access():
+            result = super().authenticate(request)
         if result is None:
             return None
         user, token = result

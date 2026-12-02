@@ -126,8 +126,10 @@ export const tenantApi = {
   update: (id, payload) => http.patch(`/tenants/${id}/`, payload),
   toggle: (id) => http.post(`/tenants/${id}/toggle-active/`),
   renew: (id, payload) => http.post(`/tenants/${id}/renew/`, payload),
+  deleteSubscription: (id) => http.delete(`/tenants/${id}/subscription/`),
   rotateLicense: (id) => http.post(`/tenants/${id}/license/`),
   plans: () => http.get('/plans/'),
+  updatePlan: (id, payload) => http.patch(`/plans/${id}/`, payload),
 }
 
 export const subscriptionApi = {

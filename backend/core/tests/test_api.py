@@ -10,7 +10,7 @@ from django.core.management import call_command
 from django.core.cache import cache
 from django.test import override_settings
 from django.utils import timezone
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 
 from core.models import (
     Category,
@@ -26,9 +26,26 @@ from core.models import (
     Transaction,
     User,
 )
+from core.tenancy import clear_current_restaurant, get_default_restaurant, set_current_restaurant
+
+
+class TenantAPIClient(APIClient):
+    """APIClient that selects the fixture restaurant for every request.
+
+    Middleware clears the thread-local tenant after each response, so the
+    client re-selects it before the next request just like JWT auth does.
+    """
+
+    restaurant = None
+
+    def request(self, *args, **kwargs):
+        set_current_restaurant(self.restaurant)
+        return super().request(*args, **kwargs)
 
 
 class BaseAPITest(APITestCase):
+    client_class = TenantAPIClient
+
     @classmethod
     def setUpTestData(cls):
         cls.admin = User.objects.create_user(
@@ -71,6 +88,16 @@ class BaseAPITest(APITestCase):
     def setUp(self):
         cache.clear()
         self.client = self.client_class()
+        # A web request always runs inside one restaurant. Every fixture row is
+        # stamped with the bootstrap restaurant, so tests select it explicitly
+        # instead of relying on an unscoped queryset.
+        self.restaurant = self.admin.restaurant or get_default_restaurant()
+        self.client.restaurant = self.restaurant
+        set_current_restaurant(self.restaurant)
+
+    def tearDown(self):
+        clear_current_restaurant()
+        super().tearDown()
 
     def login(self, user):
         response = self.client.post(
