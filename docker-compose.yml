@@ -45,6 +45,11 @@ services:
       POSTGRES_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
       COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      # Local compose is plain HTTP behind nginx; a TLS proxy should set this to 1.
+      SECURE_SSL_REDIRECT: ${SECURE_SSL_REDIRECT:-0}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-}
+      SLOW_REQUEST_MS: ${SLOW_REQUEST_MS:-800}
     depends_on:
       db:
         condition: service_healthy

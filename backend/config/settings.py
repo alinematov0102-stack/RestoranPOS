@@ -268,6 +268,8 @@ if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     # Plain HTTP is redirected to HTTPS unless a proxy/health check needs it off.
     SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", True)
+    # The readiness probe is answered over plain HTTP inside the platform.
+    SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
     SESSION_COOKIE_SECURE = env_bool("COOKIE_SECURE", True)
     CSRF_COOKIE_SECURE = env_bool("COOKIE_SECURE", True)
     SECURE_CONTENT_TYPE_NOSNIFF = True
