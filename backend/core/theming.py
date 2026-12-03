@@ -321,10 +321,6 @@ TEMPLATES = [
 TEMPLATES_BY_CODE = {template["code"]: template for template in TEMPLATES}
 
 
-def template_choices():
-    return [(template["code"], template["name"]) for template in TEMPLATES]
-
-
 def default_palette(mode):
     return dict(DEFAULT_DARK if mode == "dark" else DEFAULT_LIGHT)
 

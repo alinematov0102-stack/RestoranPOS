@@ -38,32 +38,40 @@ ALLOWED_TRANSITIONS = {
 }
 
 
-def broadcast(event, payload, groups=None):
+def _group_send(groups, message):
+    """Best-effort channel-layer send; an outage must not fail the request."""
+    from asgiref.sync import async_to_sync
+    from channels.layers import get_channel_layer
+
+    channel_layer = get_channel_layer()
+    if channel_layer is None:
+        return
+    for group in groups:
+        try:
+            async_to_sync(channel_layer.group_send)(group, message)
+        except Exception:
+            logger.exception("Realtime broadcast failed for %s", group)
+
+
+def broadcast(event, payload):
     """Send a realtime event to the groups of the event's own restaurant.
 
     The tenant always comes from the payload/order, never from the client, so a
     message for one restaurant can never reach another restaurant's staff.
     """
-    from asgiref.sync import async_to_sync
-    from channels.layers import get_channel_layer
-
     restaurant_id = payload.get("restaurant_id")
     if not restaurant_id:
         logger.warning("Skipped %s broadcast: no restaurant on the payload", event)
         return
-    channel_layer = get_channel_layer()
-    if channel_layer is None:
-        return
-    if groups is None:
-        groups = restaurant_groups(restaurant_id)
-    try:
-        for group in groups:
-            async_to_sync(channel_layer.group_send)(group, {"type": "order.event", "event": event, "payload": payload})
-    except Exception:
-        logger.exception("Realtime broadcast failed for %s", event)
+    _group_send(
+        restaurant_groups(restaurant_id),
+        {"type": "order.event", "event": event, "payload": payload},
+    )
 
 
 def broadcast_notification(notification):
+    if not notification.restaurant_id:
+        return
     payload = {
         "id": notification.id,
         "kind": notification.kind,
@@ -72,21 +80,10 @@ def broadcast_notification(notification):
         "data": notification.data,
         "created_at": notification.created_at.isoformat(),
     }
-    if not notification.restaurant_id:
-        return
-    from asgiref.sync import async_to_sync
-    from channels.layers import get_channel_layer
-
-    channel_layer = get_channel_layer()
-    if channel_layer is None:
-        return
-    group = group_name(notification.restaurant_id, "notifications")
-    try:
-        async_to_sync(channel_layer.group_send)(
-            group, {"type": "notification.event", "payload": payload}
-        )
-    except Exception:
-        logger.exception("Notification broadcast failed")
+    _group_send(
+        [group_name(notification.restaurant_id, "notifications")],
+        {"type": "notification.event", "payload": payload},
+    )
 
 
 def notify(title, body="", kind="info", data=None, user=None):

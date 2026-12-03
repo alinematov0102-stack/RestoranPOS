@@ -57,6 +57,8 @@ class ThemeView(APIView):
         if request.user.role != Role.ADMIN and not request.user.is_superuser:
             return Response({"detail": "Only administrators can change the theme."}, status=403)
         instance = RestaurantTheme.load()
+        if instance.restaurant_id is None:
+            return Response({"detail": "This account has no restaurant to theme."}, status=400)
         serializer = RestaurantThemeSerializer(instance, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         theme = serializer.save()
