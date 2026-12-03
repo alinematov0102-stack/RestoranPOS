@@ -25,8 +25,8 @@ class RestoranApp extends StatelessWidget {
         return MaterialApp(
           title: 'Restoran3D',
           debugShowCheckedModeBanner: false,
-          theme: buildTheme(Brightness.light, palette: state.themePalette),
-          darkTheme: buildTheme(Brightness.dark, palette: state.themePalette),
+          theme: buildTheme(Brightness.light, palette: state.themePalettes['light']),
+          darkTheme: buildTheme(Brightness.dark, palette: state.themePalettes['dark']),
           themeMode: state.themeMode,
           locale: Locale(state.lang),
           supportedLocales: const [Locale('uz'), Locale('ru'), Locale('en')],

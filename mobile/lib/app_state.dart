@@ -32,7 +32,8 @@ class AppState extends ChangeNotifier {
   User? user;
   List<String> modules = [];
   Map<String, dynamic> settings = {};
-  Map<String, String> themePalette = {};
+  /// Brand palettes per brightness, loaded from `/system/theme/`.
+  final Map<String, Map<String, String>> themePalettes = {'light': {}, 'dark': {}};
   String lang = 'uz';
   ThemeMode themeMode = ThemeMode.light;
   bool online = false;
@@ -113,10 +114,11 @@ class AppState extends ChangeNotifier {
     try {
       final data = await api.get('/system/theme/');
       if (data is! Map) return;
-      final mode = isDark ? 'dark' : 'light';
-      final palette = data[mode];
-      if (palette is Map) {
-        themePalette = palette.map((key, value) => MapEntry(key.toString(), value.toString()));
+      for (final mode in const ['light', 'dark']) {
+        final palette = data[mode];
+        if (palette is Map) {
+          themePalettes[mode] = palette.map((key, value) => MapEntry(key.toString(), value.toString()));
+        }
       }
     } catch (_) {
       // Keep the default brand colours.
@@ -155,7 +157,6 @@ class AppState extends ChangeNotifier {
   Future<void> setTheme(ThemeMode mode) async {
     themeMode = mode;
     await _prefs.setString('theme', mode == ThemeMode.dark ? 'dark' : 'light');
-    await loadTheme();
     notifyListeners();
   }
 
