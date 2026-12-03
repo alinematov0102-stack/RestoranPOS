@@ -1,7 +1,19 @@
 """Serializers for multi-tenant platform, plans and HR."""
 from rest_framework import serializers
 
-from .models import Attendance, PlanInvoice, Product, Restaurant, RestaurantTable, Shift, Subscription, SubscriptionPlan, User
+from .models import (
+    Attendance,
+    PlanInvoice,
+    Product,
+    Restaurant,
+    RestaurantTable,
+    RestaurantTheme,
+    Shift,
+    Subscription,
+    SubscriptionPlan,
+    User,
+)
+from .theming import TEMPLATES_BY_CODE, validate_palette
 
 
 class SubscriptionPlanSerializer(serializers.ModelSerializer):
@@ -85,6 +97,36 @@ class RestaurantSerializer(serializers.ModelSerializer):
             "products": Product.objects.filter(restaurant=obj, is_active=True).count(),
             "tables": RestaurantTable.objects.filter(restaurant=obj).count(),
         }
+
+
+class RestaurantThemeSerializer(serializers.ModelSerializer):
+    """Validate a tenant's brand palette; only known HEX keys are stored."""
+
+    class Meta:
+        model = RestaurantTheme
+        fields = ["mode", "template", "light", "dark", "updated_at"]
+        read_only_fields = ["updated_at"]
+
+    def validate_template(self, value):
+        if value not in TEMPLATES_BY_CODE:
+            raise serializers.ValidationError("Unknown theme template.")
+        return value
+
+    def validate(self, attrs):
+        template_code = attrs.get("template")
+        if template_code and template_code != "custom":
+            template = TEMPLATES_BY_CODE[template_code]
+            # Picking a template also previews its palette unless the client
+            # sends explicit colours in the same request.
+            attrs.setdefault("light", dict(template["light"]))
+            attrs.setdefault("dark", dict(template["dark"]))
+        for mode in ("light", "dark"):
+            if mode in attrs:
+                try:
+                    attrs[mode] = validate_palette(attrs[mode], mode)
+                except ValueError as exc:
+                    raise serializers.ValidationError({mode: str(exc)})
+        return attrs
 
 
 class AttendanceSerializer(serializers.ModelSerializer):

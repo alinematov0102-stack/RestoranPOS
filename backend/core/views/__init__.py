@@ -25,6 +25,7 @@ from .system import (  # noqa: F401
     NotificationViewSet,
     SettingsView,
     RestaurantLogoView,
+    ThemeView,
 )
 from .public import (  # noqa: F401
     PublicMenuView,

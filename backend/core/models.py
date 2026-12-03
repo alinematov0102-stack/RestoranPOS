@@ -708,6 +708,54 @@ class RestaurantSettings(models.Model):
         return obj
 
 
+class RestaurantTheme(models.Model):
+    """Brand colours chosen by each restaurant (light and dark palettes).
+
+    Palettes are validated by ``core.theming`` so a tenant can only store HEX
+    colours and known keys; defaults come from that module. This row is never
+    readable or writable across restaurants.
+    """
+
+    class Mode(models.TextChoices):
+        LIGHT = "light", "Light"
+        DARK = "dark", "Dark"
+        SYSTEM = "system", "System"
+
+    restaurant = models.OneToOneField(
+        Restaurant, on_delete=models.CASCADE, related_name="theme", null=True, blank=True
+    )
+    mode = models.CharField(max_length=10, choices=Mode.choices, default=Mode.SYSTEM)
+    template = models.CharField(max_length=30, default="classic-green")
+    light = models.JSONField(default=dict, blank=True)
+    dark = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Theme · {self.restaurant or 'platform'}"
+
+    @classmethod
+    def load(cls, restaurant=None):
+        from .tenancy import get_current_restaurant
+
+        restaurant = restaurant or get_current_restaurant()
+        if restaurant is None:
+            return cls()
+        obj, _ = cls.objects.get_or_create(restaurant=restaurant)
+        return obj
+
+    @property
+    def as_payload(self):
+        from .theming import default_palette
+
+        return {
+            "mode": self.mode,
+            "template": self.template,
+            "light": {**default_palette("light"), **(self.light or {})},
+            "dark": {**default_palette("dark"), **(self.dark or {})},
+            "updated_at": self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+
 class Attendance(TenantSubject):
     """Daily attendance; drives payroll for hourly/daily staff."""
 

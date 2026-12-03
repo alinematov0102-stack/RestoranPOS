@@ -16,9 +16,11 @@ from rest_framework.views import APIView
 from PIL import Image
 from rest_framework.parsers import MultiPartParser, FormParser
 
-from ..models import AuditLog, Notification, RestaurantSettings, Role
+from ..models import AuditLog, Notification, RestaurantSettings, RestaurantTheme, Role
 from ..permissions import IsAdmin, ModulePermission
 from ..serializers import AuditLogSerializer, NotificationSerializer, SettingsSerializer
+from ..serializers_tenancy import RestaurantThemeSerializer
+from ..theming import template_payload
 from ..utils import audit
 
 BACKUP_PATTERN = re.compile(r"^backup-\d{8}-\d{6}\.json$")
@@ -39,6 +41,27 @@ class SettingsView(APIView):
         serializer.save()
         audit(request.user, "settings.updated", "RestaurantSettings", 1, request.data, request)
         return Response(SettingsSerializer(instance, context={"request": request}).data)
+
+
+class ThemeView(APIView):
+    """Read the current tenant's brand palette; only admins may change it."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        payload = RestaurantTheme.load().as_payload
+        payload["templates"] = template_payload()
+        return Response(payload)
+
+    def patch(self, request):
+        if request.user.role != Role.ADMIN and not request.user.is_superuser:
+            return Response({"detail": "Only administrators can change the theme."}, status=403)
+        instance = RestaurantTheme.load()
+        serializer = RestaurantThemeSerializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        theme = serializer.save()
+        audit(request.user, "theme.updated", "RestaurantTheme", theme.pk, {"template": theme.template, "mode": theme.mode}, request)
+        return Response(theme.as_payload)
 
 
 class RestaurantLogoView(APIView):
