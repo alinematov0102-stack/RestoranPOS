@@ -57,7 +57,7 @@ export const useAuthStore = defineStore('auth', {
     },
     async logout() {
       try {
-        if (tokens.access) await authApi.logout()
+        if (tokens.access) await authApi.logout(tokens.refresh)
       } catch (error) {
         /* offline logout still clears local state */
       }

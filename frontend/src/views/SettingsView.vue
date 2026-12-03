@@ -7,6 +7,7 @@ import { errorKey } from '@/api/http'
 import PageHeader from '@/components/PageHeader.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import PasswordField from '@/components/PasswordField.vue'
+import ThemeCustomizer from '@/components/ThemeCustomizer.vue'
 import i18n from '@/i18n'
 
 const auth = useAuthStore()
@@ -199,6 +200,16 @@ onMounted(load)
       </div>
     </section>
 
+
+    <section class="card" style="margin-bottom: 18px">
+      <div class="card-head">
+        <h2 class="card-title">{{ $t('theme.title') }}</h2>
+        <span class="badge">{{ $t('theme.subtitle') }}</span>
+      </div>
+      <div class="card-body">
+        <ThemeCustomizer />
+      </div>
+    </section>
 
     <section class="card" style="margin-bottom: 18px">
       <div class="card-head">

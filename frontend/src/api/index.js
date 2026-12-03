@@ -5,7 +5,7 @@ export const authApi = {
   me: () => http.get('/auth/me/'),
   updateProfile: (payload) => http.patch('/auth/me/', payload),
   changePassword: (payload) => http.post('/auth/password/', payload),
-  logout: () => http.post('/auth/logout/'),
+  logout: (refresh) => http.post('/auth/logout/', { refresh }),
 }
 
 export const menuApi = {
@@ -102,6 +102,8 @@ export const reportApi = {
 export const systemApi = {
   settings: () => http.get('/system/settings/'),
   updateSettings: (payload) => http.patch('/system/settings/', payload),
+  theme: () => http.get('/system/theme/'),
+  updateTheme: (payload) => http.patch('/system/theme/', payload),
   uploadLogo: (file) => { const data = new FormData(); data.append('logo', file); return http.post('/system/settings/logo/', data) },
   notifications: (params) => http.get('/notifications/', { params }),
   readAll: () => http.post('/notifications/read-all/'),

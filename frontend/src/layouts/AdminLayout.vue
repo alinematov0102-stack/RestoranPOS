@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { useRealtimeStore } from '@/stores/realtime'
+import { useThemeStore } from '@/stores/theme'
 import AppIcon from '@/components/AppIcon.vue'
 import { dateTime } from '@/utils/format'
 import i18n from '@/i18n'
@@ -12,6 +13,7 @@ import { systemApi } from '@/api'
 const auth = useAuthStore()
 const ui = useUiStore()
 const realtime = useRealtimeStore()
+const theme = useThemeStore()
 const route = useRoute()
 const router = useRouter()
 const notificationsOpen = ref(false)
@@ -81,7 +83,13 @@ function onDocumentClick(event) {
   }
 }
 
+watch(
+  () => ui.theme,
+  () => theme.applyActive(),
+)
+
 onMounted(() => {
+  theme.load()
   systemApi.settings().then(({ data }) => { restaurantName.value = data.name || ''; restaurantLogo.value = data.logo || '' }).catch(() => {})
   realtime.connect()
   realtime.loadNotifications()
