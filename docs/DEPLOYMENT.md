@@ -48,12 +48,48 @@ Brauzerda `http://127.0.0.1:5173` ochiladi, API `http://127.0.0.1:8000/api`.
 | `CORS_ALLOWED_ORIGINS` | `https://pos.example.com` |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | `https://api.example.com` |
 | `TELEGRAM_BOT_TOKEN` | Ixtiyoriy: buyurtma bildirishnomalari |
+| `BACKUP_ENCRYPTION_KEY` | Fernet kaliti: backup'larni shifrlaydi (tavsiya) |
+| `PAYMENT_WEBHOOK_SECRET` | To'lov webhook imzo siri (bo'lmasa webhook 503 qaytaradi) |
+| `SECURE_SSL_REDIRECT` | Productionda `1` (HTTP → HTTPS), health probe uchun `0` |
+| `SLOW_REQUEST_MS` | Sekin API so'rov chegarasi, ms (standart 800) |
 
 Frontend (`frontend/.env.production`):
 ```
 VITE_API_URL=https://api.example.com/api
 VITE_WS_URL=wss://api.example.com/ws
 ```
+
+### 3.1. Zaxira, monitoring va to'lov webhook
+
+**Shifrlangan backup.** Kalit yaratib, `backend/.env` ga yozing (kalitni yo'qotirsangiz,
+eski shifrlangan backup'larni tiklab bo'lmaydi — uni xavfsiz saqlang):
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+`BACKUP_ENCRYPTION_KEY` qo'yilganda yangi backup'lar `backup-YYYYMMDD-HHMMSS.json.enc`
+bo'ladi; yuklab olish ham shifrlangan holatda beriladi. Tiklash:
+```bash
+cd backend && python manage.py restore_backup backup-20261203-030000.json.enc --confirm
+```
+Shifrsiz eski `.json` fayllar ham avvalgidek tiklanadi.
+
+**Avtomatik backup** (har kuni 03:00, oxirgi 14 nusxa):
+```cron
+0 3 * * * cd /srv/restoran3d/backend && /srv/restoran3d/.venv/bin/python manage.py auto_backup --keep 14
+```
+
+**Health probe:** `GET /api/health/` — DB va cache holatini qaytaradi (200/503),
+maxfiy ma'lumot yo'q. Render/Railway health check shu manzilga qaratiladi.
+
+**Sekin so'rovlar:** `SLOW_REQUEST_MS` dan sekin `/api/` so'rovlari `core.performance`
+logiga yoziladi (faqat metod, yo'l, status va davomiylik).
+
+**To'lov webhook:** `POST /api/public/payments/webhook/`
+- `PAYMENT_WEBHOOK_SECRET` bo'lmasa — 503 (hech qachon to'lovni "muvaffaqiyatli" qilmaydi).
+- Imzo: `X-Webhook-Signature` = `HMAC-SHA256(raw_body, secret)` hex ko'rinishida.
+- Tana: `{"event_id": "...", "invoice_id": 123, "status": "paid"|"failed"}`.
+- `event_id` unikal: takroriy yetkazish 200 `duplicate` bo'lib, hisob ikki marta o'zgarmaydi.
+Provayder (Payme/Click/Stripe) ulanganda shu endpoint'ga imzo qo'shib yuboriladi.
 
 ## 4. Ma'lumotlar bazasi va migratsiyalar
 ```bash
