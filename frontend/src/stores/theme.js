@@ -47,7 +47,7 @@ function hexToRgb(hex) {
   return `${(int >> 16) & 255}, ${(int >> 8) & 255}, ${int & 255}`
 }
 
-export function applyPalette(palette) {
+function applyPalette(palette) {
   if (!palette) return
   const root = document.documentElement
   for (const key of COLOR_KEYS) {
@@ -74,9 +74,6 @@ export const useThemeStore = defineStore('theme', {
     activeMode() {
       return useUiStore().theme === 'dark' ? 'dark' : 'light'
     },
-    palette() {
-      return this.activeMode === 'dark' ? this.dark : this.light
-    },
   },
   actions: {
     async load(force = false) {
@@ -95,6 +92,12 @@ export const useThemeStore = defineStore('theme', {
           loaded: true,
         })
         this.applyActive()
+        // "system" keeps the reader's own light/dark preference.
+        if (data.mode === 'light' || data.mode === 'dark') {
+          const ui = useUiStore()
+          ui.theme = data.mode
+          ui.applyTheme()
+        }
       } catch (error) {
         /* A theme failure must never break the app; the default CSS stays. */
       }
