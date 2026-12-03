@@ -75,8 +75,20 @@ class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        refresh = request.data.get("refresh")
+        if refresh:
+            from rest_framework_simplejwt.exceptions import TokenError
+            from rest_framework_simplejwt.tokens import RefreshToken
+
+            try:
+                token = RefreshToken(refresh)
+                # Only the owner may revoke a token that is presented here.
+                if str(token.get("user_id")) == str(request.user.id):
+                    token.blacklist()
+            except TokenError:
+                # Already expired or blacklisted: logging out still succeeds.
+                pass
         audit(request.user, "auth.logout", "User", request.user.id, {}, request)
-        # Tokens are stateless; the client drops them. Blocklisting is optional.
         return Response({"detail": "Logged out."})
 
 

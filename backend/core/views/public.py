@@ -6,8 +6,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ..models import Category, Order, Restaurant, RestaurantSettings, RestaurantTable
-from ..tenancy import set_current_restaurant
+from ..models import Category, Order, Restaurant, RestaurantSettings, RestaurantTable, RestaurantTheme
+from ..tenancy import set_current_restaurant, unscoped_access
 from ..serializers import OrderSerializer, PublicReservationSerializer
 from ..services import create_order, transition_order
 
@@ -57,10 +57,12 @@ class PublicMenuView(APIView):
             restaurant = Restaurant.objects.filter(is_active=True).order_by("id").first()
         set_current_restaurant(restaurant)
         settings_obj = RestaurantSettings.load(restaurant)
+        theme_obj = RestaurantTheme.load(restaurant)
         menu_version = cache.get("restoran3d:menu:version", 0)
         cache_key = (
             f"restoran3d:public-menu:{restaurant.pk if restaurant else 0}:{menu_version}:"
-            f"{settings_obj.updated_at.timestamp()}:{slug}:{lang}"
+            f"{settings_obj.updated_at.timestamp()}:"
+            f"{theme_obj.updated_at.timestamp() if theme_obj.updated_at else 0}:{slug}:{lang}"
         )
         cached = cache.get(cache_key)
         if cached:
@@ -79,6 +81,7 @@ class PublicMenuView(APIView):
                 "slug": settings_obj.public_slug,
                 "default_language": settings_obj.default_language,
             },
+            "theme": theme_obj.as_payload,
             "categories": [
                 {
                     "id": category.id,
@@ -117,7 +120,9 @@ class PublicTableView(APIView):
     throttle_scope = "public"
 
     def get(self, request, token):
-        table = RestaurantTable.objects.filter(qr_token=token).first()
+        # A guest has no JWT yet, so the tenant is not known before the lookup.
+        with unscoped_access():
+            table = RestaurantTable.objects.select_related("restaurant").filter(qr_token=token).first()
         if not table:
             return Response({"detail": "Table not found."}, status=404)
         set_current_restaurant(table.restaurant)
@@ -175,23 +180,35 @@ class PublicOrderView(APIView):
         payload = dict(request.data)
         table_token = payload.pop("table_token", None)
         table = None
-        if table_token:
-            table = RestaurantTable.objects.filter(qr_token=table_token).first()
-            if not table:
-                return Response({"detail": "Table not found."}, status=404)
-            set_current_restaurant(table.restaurant)
-        else:
-            slug = (payload.get("slug") or "").strip()
-            if slug:
-                restaurant = Restaurant.objects.filter(slug=slug, is_active=True).first()
+        restaurant = None
+        table_id = payload.pop("table_id", None)
+        with unscoped_access():
+            if table_token:
+                table = RestaurantTable.objects.select_related("restaurant").filter(qr_token=table_token).first()
+                if not table:
+                    return Response({"detail": "Table not found."}, status=404)
+                restaurant = table.restaurant
+            else:
+                slug = (payload.get("slug") or "").strip()
+                if slug:
+                    restaurant = Restaurant.objects.filter(slug=slug, is_active=True).first()
+                    if restaurant is None:
+                        return Response({"detail": "Menu not found."}, status=404)
+                if table_id:
+                    table = RestaurantTable.objects.select_related("restaurant").filter(pk=table_id).first()
+                    if table is None:
+                        return Response({"table": "Table not found."}, status=400)
+                    if restaurant is not None and table.restaurant_id != restaurant.pk:
+                        return Response({"table": "Table not found."}, status=400)
+                    restaurant = restaurant or table.restaurant
                 if restaurant is None:
-                    return Response({"detail": "Menu not found."}, status=404)
-                set_current_restaurant(restaurant)
-            table_id = payload.pop("table_id", None)
-            if table_id:
-                table = RestaurantTable.objects.filter(pk=table_id).first()
-                if table is None:
-                    return Response({"table": "Table not found."}, status=400)
+                    # Legacy clients send no restaurant at all: keep using the
+                    # first active restaurant, exactly as the public menu does.
+                    restaurant = Restaurant.objects.filter(is_active=True).order_by("id").first()
+        if restaurant is None or not restaurant.is_active:
+            return Response({"detail": "Menu not found."}, status=404)
+        set_current_restaurant(restaurant)
+        payload.pop("slug", None)
         payload["table"] = table.pk if table else None
         payload["client_uuid"] = payload.get("client_uuid") or uuid_lib.uuid4()
         payload["type"] = payload.get("type") or (Order.Type.DINE_IN if table else Order.Type.TAKEAWAY)
@@ -228,13 +245,16 @@ class PublicOrderView(APIView):
                 continue
         if not ids:
             return Response({"results": []})
-        orders = (
-            Order.objects.filter(client_uuid__in=ids)
-            .select_related("table")
-            .prefetch_related("items")
-            .order_by("-created_at")
-        )
-        return Response({"results": [public_order_payload(order) for order in orders]})
+        # Guest devices are identified by their own uuid only; the lookup spans
+        # tenants but the response is limited to the requested uuids.
+        with unscoped_access():
+            orders = list(
+                Order.objects.filter(client_uuid__in=ids)
+                .select_related("table")
+                .prefetch_related("items")
+                .order_by("-created_at")
+            )
+            return Response({"results": [public_order_payload(order) for order in orders]})
 
 
 class PublicOrderStatusView(APIView):
@@ -243,10 +263,11 @@ class PublicOrderStatusView(APIView):
     throttle_scope = "public"
 
     def get(self, request, client_uuid):
-        order = Order.objects.filter(client_uuid=client_uuid).first()
-        if not order:
-            return Response({"detail": "Order not found."}, status=404)
-        return Response(public_order_payload(order))
+        with unscoped_access():
+            order = Order.objects.select_related("table").filter(client_uuid=client_uuid).first()
+            if not order:
+                return Response({"detail": "Order not found."}, status=404)
+            return Response(public_order_payload(order))
 
 
 class PublicOrderCancelView(APIView):
@@ -255,9 +276,11 @@ class PublicOrderCancelView(APIView):
     throttle_scope = "public"
 
     def post(self, request, client_uuid):
-        order = Order.objects.filter(client_uuid=client_uuid).first()
+        with unscoped_access():
+            order = Order.objects.select_related("restaurant", "table").filter(client_uuid=client_uuid).first()
         if not order:
             return Response({"detail": "Order not found."}, status=404)
+        set_current_restaurant(order.restaurant)
         if order.status in (Order.Status.COMPLETED, Order.Status.CANCELLED):
             return Response({"detail": "This order can no longer be cancelled."}, status=400)
         if order.payment_status == Order.PaymentStatus.PAID:

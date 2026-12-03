@@ -1,5 +1,6 @@
 """Order business rules shared by REST views and mobile clients."""
 import logging
+import uuid
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -21,12 +22,10 @@ from .models import (
     Transaction,
 )
 from .permissions import has_module
+from .realtime import group_name, restaurant_groups
 from .utils import audit, cache_key
 
 logger = logging.getLogger("core")
-
-ORDER_GROUP = "restoran_orders"
-KITCHEN_GROUP = "restoran_kitchen"
 
 ALLOWED_TRANSITIONS = {
     Order.Status.NEW: {Order.Status.ACCEPTED, Order.Status.CANCELLED},
@@ -39,14 +38,24 @@ ALLOWED_TRANSITIONS = {
 }
 
 
-def broadcast(event, payload, groups=(ORDER_GROUP,)):
-    """Send a realtime event; a channel-layer outage must not fail the request."""
+def broadcast(event, payload, groups=None):
+    """Send a realtime event to the groups of the event's own restaurant.
+
+    The tenant always comes from the payload/order, never from the client, so a
+    message for one restaurant can never reach another restaurant's staff.
+    """
     from asgiref.sync import async_to_sync
     from channels.layers import get_channel_layer
 
+    restaurant_id = payload.get("restaurant_id")
+    if not restaurant_id:
+        logger.warning("Skipped %s broadcast: no restaurant on the payload", event)
+        return
     channel_layer = get_channel_layer()
     if channel_layer is None:
         return
+    if groups is None:
+        groups = restaurant_groups(restaurant_id)
     try:
         for group in groups:
             async_to_sync(channel_layer.group_send)(group, {"type": "order.event", "event": event, "payload": payload})
@@ -63,15 +72,18 @@ def broadcast_notification(notification):
         "data": notification.data,
         "created_at": notification.created_at.isoformat(),
     }
+    if not notification.restaurant_id:
+        return
     from asgiref.sync import async_to_sync
     from channels.layers import get_channel_layer
 
     channel_layer = get_channel_layer()
     if channel_layer is None:
         return
+    group = group_name(notification.restaurant_id, "notifications")
     try:
         async_to_sync(channel_layer.group_send)(
-            ORDER_GROUP, {"type": "notification.event", "payload": payload}
+            group, {"type": "notification.event", "payload": payload}
         )
     except Exception:
         logger.exception("Notification broadcast failed")
@@ -91,6 +103,7 @@ def order_payload(order):
     """Compact payload for realtime consumers; clients fetch details if needed."""
     return {
         "id": order.id,
+        "restaurant_id": order.restaurant_id,
         "number": order.number,
         "status": order.status,
         "payment_status": order.payment_status,
@@ -200,11 +213,18 @@ def create_order(data, user=None, source=Order.Source.POS, request=None):
     Prices, totals and table state are always computed server-side; the client
     only chooses products and quantities.
     """
+    from .tenancy import current_restaurant_id, unscoped_access
+
     client_uuid = data.get("client_uuid")
     if client_uuid:
-        existing = Order.objects.filter(client_uuid=client_uuid).first()
-        if existing:
-            return existing, False
+        # The uuid is globally unique: check it across tenants so a guest device
+        # reused at another restaurant can never collide or leak an order.
+        with unscoped_access():
+            existing = Order.objects.filter(client_uuid=client_uuid).first()
+        if existing is not None:
+            if existing.restaurant_id == current_restaurant_id():
+                return existing, False
+            client_uuid = uuid.uuid4()
 
     items_data = data.get("items") or []
     if not items_data:
@@ -244,8 +264,6 @@ def create_order(data, user=None, source=Order.Source.POS, request=None):
 
     customer = _resolve_customer(data)
     settings_obj = RestaurantSettings.load()
-
-    from .tenancy import current_restaurant_id
 
     order = Order(
         restaurant_id=current_restaurant_id(),

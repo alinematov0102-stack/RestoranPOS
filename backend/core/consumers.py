@@ -1,29 +1,48 @@
 import logging
 
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
+from channels.db import database_sync_to_async
 
 from .permissions import has_module, user_modules
+from .realtime import restaurant_groups
 
 logger = logging.getLogger("core")
 
 
+@database_sync_to_async
+def restaurant_of(user):
+    """Tenant of the authenticated staff account (never taken from the client)."""
+    return getattr(user, "restaurant", None)
+
+
 class OrderConsumer(AsyncJsonWebsocketConsumer):
-    """Staff-only feed. Kitchen staff receive the kitchen group as well."""
+    """Staff-only feed, isolated per restaurant.
+
+    The client never sends a restaurant id: the tenant comes from the user that
+    the JWT middleware resolved. Kitchen staff additionally join the kitchen
+    group of the same restaurant only.
+    """
 
     async def connect(self):
         user = self.scope.get("user")
         if user is None or not user.is_authenticated:
             await self.close(code=4401)
             return
-        self.groups_joined = ["restoran_orders"]
-        if has_module(user, "kitchen"):
-            self.groups_joined.append("restoran_kitchen")
+        restaurant = await restaurant_of(user)
+        if restaurant is None or not restaurant.is_active:
+            # Platform accounts have no tenant feed; suspended tenants keep none.
+            await self.close(code=4403)
+            return
+
+        is_kitchen = has_module(user, "kitchen")
+        self.groups_joined = restaurant_groups(restaurant.pk, kitchen=is_kitchen)
         for group in self.groups_joined:
             await self.channel_layer.group_add(group, self.channel_name)
         await self.accept()
         await self.send_json(
             {
                 "type": "connected",
+                "restaurant": restaurant.pk,
                 "user": {"id": user.id, "name": user.display_name, "role": user.role},
                 "modules": user_modules(user),
             }

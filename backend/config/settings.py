@@ -32,8 +32,18 @@ def env_list(name, default=""):
     return [item.strip() for item in str(env(name, default)).split(",") if item.strip()]
 
 
-SECRET_KEY = env("DJANGO_SECRET_KEY", "dev-only-insecure-key-change-me-please-32b")
-DEBUG = env_bool("DJANGO_DEBUG", True)
+DJANGO_ENV = (env("DJANGO_ENV", "development") or "development").strip().lower()
+# Debug is on for local development only; production never inherits it by accident.
+DEBUG = env_bool("DJANGO_DEBUG", DJANGO_ENV != "production")
+SECRET_KEY = env("DJANGO_SECRET_KEY")
+if not SECRET_KEY:
+    if DJANGO_ENV == "production" or not DEBUG:
+        raise RuntimeError(
+            "DJANGO_SECRET_KEY is required when DJANGO_ENV=production or DJANGO_DEBUG=0."
+        )
+    SECRET_KEY = "dev-only-insecure-key-change-me-please-32b"
+elif not DEBUG and SECRET_KEY.startswith("dev-only"):
+    raise RuntimeError("Refusing to start with the development SECRET_KEY while DEBUG is off.")
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver") or ["*"]
 # Platform-provided public hostnames (Render / Railway) are trusted automatically.
 for _host in (env("RENDER_EXTERNAL_HOSTNAME"), env("RAILWAY_PUBLIC_DOMAIN")):
@@ -53,6 +63,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
+    "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
     "core",
 ]
@@ -220,23 +231,26 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 25,
     "DEFAULT_FILTER_BACKENDS": ("rest_framework.filters.SearchFilter", "rest_framework.filters.OrderingFilter"),
     "DEFAULT_THROTTLE_CLASSES": ("rest_framework.throttling.ScopedRateThrottle",),
-    "DEFAULT_THROTTLE_RATES": {"login": "12/min", "public": "60/min"},
+    "DEFAULT_THROTTLE_RATES": {"login": "12/min", "public": "60/min", "public_write": "20/min"},
     "EXCEPTION_HANDLER": "core.exceptions.api_exception_handler",
     "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
 }
 
 SIMPLE_JWT = {
-    "ACCESS_TOKEN_LIFETIME": timedelta(hours=8),
-    "REFRESH_TOKEN_LIFETIME": timedelta(days=14),
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
     "ROTATE_REFRESH_TOKENS": True,
-    "BLACKLIST_AFTER_ROTATION": False,
+    # A rotated/revoked refresh token stops working immediately.
+    "BLACKLIST_AFTER_ROTATION": True,
     "UPDATE_LAST_LOGIN": True,
     "AUTH_HEADER_TYPES": ("Bearer",),
     "SIGNING_KEY": SECRET_KEY,
 }
 
+# Local dev origins are only trusted while DEBUG is on; production must list its own.
 CORS_ALLOWED_ORIGINS = env_list(
-    "CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173"
+    "CORS_ALLOWED_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173" if DEBUG else "",
 )
 CORS_ALLOW_CREDENTIALS = True
 
