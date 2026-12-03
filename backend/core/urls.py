@@ -1,6 +1,5 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from rest_framework_simplejwt.views import TokenRefreshView
 
 from .views import (
     AttendanceViewSet,
@@ -12,6 +11,7 @@ from .views import (
     DailyCloseView,
     DashboardView,
     FinanceSummaryView,
+    HealthView,
     HelpView,
     IngredientViewSet,
     KitchenQueueView,
@@ -22,6 +22,7 @@ from .views import (
     NotificationViewSet,
     OrderViewSet,
     PasswordChangeView,
+    PaymentWebhookView,
     PayrollView,
     PlanViewSet,
     ProductViewSet,
@@ -32,6 +33,7 @@ from .views import (
     PublicReservationView,
     PublicTableView,
     PublicTablesView,
+    RefreshView,
     ReportExportView,
     ReportSummaryView,
     SalaryDetailView,
@@ -69,7 +71,8 @@ router.register("plans", PlanViewSet, basename="plan")
 
 urlpatterns = [
     path("auth/login/", LoginView.as_view(), name="login"),
-    path("auth/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
+    path("auth/refresh/", RefreshView.as_view(), name="token-refresh"),
+    path("health/", HealthView.as_view(), name="health"),
     path("auth/logout/", LogoutView.as_view(), name="logout"),
     path("auth/me/", MeView.as_view(), name="me"),
     path("auth/password/", PasswordChangeView.as_view(), name="password-change"),
@@ -93,6 +96,7 @@ urlpatterns = [
     path("public/orders/<uuid:client_uuid>/", PublicOrderStatusView.as_view(), name="public-order-status"),
     path("public/orders/<uuid:client_uuid>/cancel/", PublicOrderCancelView.as_view(), name="public-order-cancel"),
     path("public/reservations/", PublicReservationView.as_view(), name="public-reservation"),
+    path("public/payments/webhook/", PaymentWebhookView.as_view(), name="payment-webhook"),
     path("hr/payroll/", PayrollView.as_view(), name="hr-payroll"),
     path("subscription/", SubscriptionView.as_view(), name="subscription"),
     path("subscription/license/", LicenseActivateView.as_view(), name="subscription-license"),

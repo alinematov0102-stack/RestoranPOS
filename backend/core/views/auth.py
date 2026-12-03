@@ -4,6 +4,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenRefreshView
 
 from ..models import RestaurantSettings, Role, User
 from ..permissions import user_modules
@@ -69,6 +70,12 @@ class LoginView(APIView):
                 "home": home_for(user.role),
             }
         )
+
+
+class RefreshView(TokenRefreshView):
+    """Refresh access tokens with their own rate limit."""
+
+    throttle_scope = "token_refresh"
 
 
 class LogoutView(APIView):

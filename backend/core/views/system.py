@@ -5,17 +5,19 @@ from datetime import datetime
 from pathlib import Path
 
 from django.conf import settings as dj_settings
-from django.core.management import call_command
+from django.core.cache import cache
+from django.db import connection
 from django.http import FileResponse
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from PIL import Image
 from rest_framework.parsers import MultiPartParser, FormParser
 
+from ..backup import PREFIX, SUFFIXES, dump_backup, new_backup_path
 from ..models import AuditLog, Notification, RestaurantSettings, RestaurantTheme, Role
 from ..permissions import IsAdmin, ModulePermission
 from ..serializers import AuditLogSerializer, NotificationSerializer, SettingsSerializer
@@ -23,7 +25,34 @@ from ..serializers_tenancy import RestaurantThemeSerializer
 from ..theming import template_payload
 from ..utils import audit
 
-BACKUP_PATTERN = re.compile(r"^backup-\d{8}-\d{6}\.json$")
+BACKUP_PATTERN = re.compile(r"^backup-\d{8}-\d{6}\.json(\.enc)?$")
+
+
+class HealthView(APIView):
+    """Unauthenticated readiness probe: database and cache only, no secrets."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_scope = "public"
+
+    def get(self, request):
+        checks = {"database": "ok", "cache": "ok"}
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+        except Exception:
+            checks["database"] = "error"
+        try:
+            cache.set("restoran3d:health", "1", 10)
+            if cache.get("restoran3d:health") != "1":
+                checks["cache"] = "error"
+        except Exception:
+            checks["cache"] = "error"
+        healthy = all(value == "ok" for value in checks.values())
+        return Response(
+            {"status": "ok" if healthy else "error", **checks},
+            status=status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
 
 
 class SettingsView(APIView):
@@ -151,7 +180,12 @@ class BackupListCreateView(APIView):
 
     def get(self, request):
         files = []
-        for path in sorted(backup_dir().glob("backup-*.json"), reverse=True):
+        paths = (
+            item
+            for item in backup_dir().iterdir()
+            if item.name.startswith(PREFIX) and item.name.endswith(SUFFIXES)
+        )
+        for path in sorted(paths, key=lambda item: item.name, reverse=True):
             stat = path.stat()
             files.append(
                 {
@@ -163,16 +197,14 @@ class BackupListCreateView(APIView):
         return Response({"results": files[:100], "count": len(files)})
 
     def post(self, request):
-        stamp = timezone.localtime().strftime("%Y%m%d-%H%M%S")
-        name = f"backup-{stamp}.json"
-        path = backup_dir() / name
+        path = new_backup_path(backup_dir())
         try:
-            call_command("dumpdata", "core", indent=1, output=str(path))
+            dump_backup(path)
         except Exception as exc:
             return Response({"detail": f"Backup failed: {exc}"}, status=500)
-        audit(request.user, "backup.created", "Backup", 0, {"name": name}, request)
+        audit(request.user, "backup.created", "Backup", 0, {"name": path.name}, request)
         return Response(
-            {"name": name, "size": path.stat().st_size, "created_at": timezone.now().isoformat()},
+            {"name": path.name, "size": path.stat().st_size, "created_at": timezone.now().isoformat()},
             status=status.HTTP_201_CREATED,
         )
 
@@ -188,4 +220,5 @@ class BackupDownloadView(APIView):
         if not path.is_file():
             return Response({"detail": "Backup not found."}, status=404)
         audit(request.user, "backup.downloaded", "Backup", 0, {"name": name}, request)
-        return FileResponse(open(path, "rb"), as_attachment=True, filename=name, content_type="application/json")
+        content_type = "application/octet-stream" if name.endswith(".enc") else "application/json"
+        return FileResponse(open(path, "rb"), as_attachment=True, filename=name, content_type=content_type)

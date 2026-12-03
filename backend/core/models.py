@@ -185,6 +185,23 @@ class PlanInvoice(models.Model):
         return f"{self.subscription} · {self.amount}"
 
 
+class PaymentEvent(models.Model):
+    """A verified payment webhook delivery; ``event_id`` makes retries no-ops."""
+
+    event_id = models.CharField(max_length=120, unique=True)
+    kind = models.CharField(max_length=40, blank=True)
+    invoice = models.ForeignKey(
+        PlanInvoice, on_delete=models.SET_NULL, null=True, blank=True, related_name="payment_events"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.event_id
+
+
 class TenantModel(models.Model):
     """Base for every row that belongs to exactly one restaurant."""
 

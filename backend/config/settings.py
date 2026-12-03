@@ -69,6 +69,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "core.middleware.RequestTimingMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
@@ -231,7 +232,12 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 25,
     "DEFAULT_FILTER_BACKENDS": ("rest_framework.filters.SearchFilter", "rest_framework.filters.OrderingFilter"),
     "DEFAULT_THROTTLE_CLASSES": ("rest_framework.throttling.ScopedRateThrottle",),
-    "DEFAULT_THROTTLE_RATES": {"login": "12/min", "public": "60/min", "public_write": "20/min"},
+    "DEFAULT_THROTTLE_RATES": {
+        "login": "12/min",
+        "token_refresh": "30/min",
+        "public": "60/min",
+        "public_write": "20/min",
+    },
     "EXCEPTION_HANDLER": "core.exceptions.api_exception_handler",
     "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
 }
@@ -260,12 +266,15 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 # Security headers only make sense behind HTTPS in production.
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    # Plain HTTP is redirected to HTTPS unless a proxy/health check needs it off.
+    SECURE_SSL_REDIRECT = env_bool("SECURE_SSL_REDIRECT", True)
     SESSION_COOKIE_SECURE = env_bool("COOKIE_SECURE", True)
     CSRF_COOKIE_SECURE = env_bool("COOKIE_SECURE", True)
     SECURE_CONTENT_TYPE_NOSNIFF = True
-    X_FRAME_OPTIONS = "SAMEORIGIN"
+    X_FRAME_OPTIONS = "DENY"
     SECURE_HSTS_SECONDS = int(env("SECURE_HSTS_SECONDS", "31536000"))
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = env_bool("SECURE_HSTS_PRELOAD", True)
 
 # File logging is optional: containers/PaaS log to stdout and may have a read-only disk.
 _LOG_DIR = BASE_DIR / "logs"
@@ -303,4 +312,12 @@ LOGGING = {
 
 # Directory used by the backup API (created lazily).
 BACKUP_DIR = BASE_DIR / "backups"
+# Fernet key: when set, every backup is encrypted at rest and downloads stay
+# encrypted. Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+BACKUP_ENCRYPTION_KEY = env("BACKUP_ENCRYPTION_KEY", "")
+# Shared secret for the provider-agnostic subscription payment webhook.
+# Without it the webhook answers 503 and never marks an invoice paid.
+PAYMENT_WEBHOOK_SECRET = env("PAYMENT_WEBHOOK_SECRET", "")
+# API calls slower than this are logged (method, path, status, duration only).
+SLOW_REQUEST_MS = int(env("SLOW_REQUEST_MS", "800"))
 RESTAURANT_TIMEZONE = TIME_ZONE

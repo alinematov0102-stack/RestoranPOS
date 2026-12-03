@@ -1,4 +1,4 @@
-from .auth import LoginView, LogoutView, MeView, PasswordChangeView  # noqa: F401
+from .auth import LoginView, LogoutView, MeView, PasswordChangeView, RefreshView  # noqa: F401
 from .catalog import CategoryViewSet, ProductViewSet, TableViewSet  # noqa: F401
 from .orders import KitchenQueueView, OrderViewSet  # noqa: F401
 from .reservations import ReservationViewSet  # noqa: F401
@@ -26,6 +26,7 @@ from .system import (  # noqa: F401
     SettingsView,
     RestaurantLogoView,
     ThemeView,
+    HealthView,
 )
 from .public import (  # noqa: F401
     PublicMenuView,
@@ -36,5 +37,6 @@ from .public import (  # noqa: F401
     PublicTableView,
     PublicTablesView,
 )
+from .payments import PaymentWebhookView  # noqa: F401
 from .hr import AttendanceViewSet, PayrollView, ShiftViewSet  # noqa: F401
 from .tenants import HelpView, LicenseActivateView, PlanViewSet, RestaurantViewSet, SubscriptionView  # noqa: F401

@@ -16,3 +16,4 @@ gunicorn>=22.0
 django-storages[s3]>=1.14
 
 Pillow>=10.0
+cryptography>=42.0
