@@ -74,7 +74,7 @@ Demo hisoblar (parol `Admin12345!`):
 
 ```bash
 cd backend
-../.venv/Scripts/python.exe manage.py test core.tests          # 44 test
+../.venv/Scripts/python.exe manage.py test core.tests          # to'liq to'plam
 ../.venv/Scripts/python.exe manage.py check
 
 # Katalog tarjimalari va kunlik yopilish (ixtiyoriy, cron/manager buyrug'i)
@@ -83,7 +83,7 @@ cd backend
 ../.venv/Scripts/python.exe manage.py daily_close
 
 # Jonli API + WebSocket smoke-test (server ishlab turishi kerak)
-node scripts/smoke-test.mjs http://127.0.0.1:8000             # 13/13
+node scripts/smoke-test.mjs http://127.0.0.1:8000             # 13 tekshiruv
 
 cd frontend && npm run build                                   # production build
 ```
@@ -145,7 +145,7 @@ Android emulyatori uchun default `10.0.2.2`; iOS simulyatorida `http://127.0.0.1
 
 ## Ma'lum cheklovlar
 
-- Flutter 3.50.1, JDK 17 va Android SDK 36 o'rnatildi. `flutter analyze` xatosiz, debug (157 MB) va release (51.4 MB) APK qurildi. iOS build faqat macOS'da mumkin.
+- Flutter SDK bu muhitda o'rnatilmagan: ilova `flutter analyze`/`flutter build` bilan tekshirilmagan va APK qurilmagan. Kod backend API sxemasiga mos yozilgan (batafsil: `mobile/README.md`).
 - Docker Desktop/WSL2 o'rnatilmagan (WSL feature Disabled; yoqish administrator ruxsatini talab qiladi). Shu sababli Docker Compose stack hali ishga tushirilmagan; `docker-compose.yml` sintaksisi tekshirilgan. Backend SQLite + in-memory layer bilan, frontend Vite bilan real tekshirilgan.
 - Vercel faqat frontend uchun; backend alohida hostingda bo'lishi shart.
 - Render'ga deploy `render.yaml` bo'yicha yozilgan, lekin bu muhitda real akkauntda sinab ko'rilmagan.

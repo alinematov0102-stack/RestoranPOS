@@ -218,14 +218,8 @@ def change_plan(subscription, plan, months=1, by=None, method="manual", referenc
         start = subscription.current_period_end
     end = start + timedelta(days=30 * months)
     amount = (plan.price_monthly * months).quantize(Decimal("0.01"))
-    subscription.plan = plan
-    subscription.status = Subscription.Status.ACTIVE
-    subscription.period_start = start
-    subscription.current_period_end = end
-    subscription.note = ""
-    subscription.save(
-        update_fields=["plan", "status", "period_start", "current_period_end", "note", "updated_at"]
-    )
+    # A renewal only creates an invoice. The subscription is extended by the
+    # verified payment webhook, never by this request on its own.
     invoice = PlanInvoice.objects.create(
         subscription=subscription,
         plan=plan,
@@ -233,12 +227,35 @@ def change_plan(subscription, plan, months=1, by=None, method="manual", referenc
         months=months,
         period_start=start,
         period_end=end,
-        status=PlanInvoice.Status.PAID,
+        status=PlanInvoice.Status.PENDING,
         method=method,
         reference=reference,
         created_by=by if getattr(by, "is_authenticated", False) else None,
     )
     return subscription, invoice
+
+
+@transaction.atomic
+def manual_extend(subscription, plan, months=1, by=None, note=""):
+    """Platform grant: extend a period without a payment.
+
+    No invoice is marked PAID here; the manual grant is recorded in the audit
+    log by the caller, so a payment record only ever comes from a webhook.
+    """
+    months = max(1, min(int(months or 1), 36))
+    today = timezone.localdate()
+    start = today
+    if subscription.current_period_end and subscription.current_period_end > today:
+        start = subscription.current_period_end
+    subscription.plan = plan
+    subscription.status = Subscription.Status.ACTIVE
+    subscription.period_start = start
+    subscription.current_period_end = start + timedelta(days=30 * months)
+    subscription.note = (note or "")[:255]
+    subscription.save(
+        update_fields=["plan", "status", "period_start", "current_period_end", "note", "updated_at"]
+    )
+    return subscription
 
 
 def _start_trial(subscription, plan, today, note="Sinov muddati"):

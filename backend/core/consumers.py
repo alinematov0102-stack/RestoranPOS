@@ -34,7 +34,9 @@ class OrderConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=4403)
             return
 
-        is_kitchen = has_module(user, "kitchen")
+        # Permissions touch the database, so they must run in a worker thread.
+        is_kitchen = await database_sync_to_async(has_module)(user, "kitchen")
+        modules = await database_sync_to_async(user_modules)(user)
         self.groups_joined = restaurant_groups(restaurant.pk, kitchen=is_kitchen)
         for group in self.groups_joined:
             await self.channel_layer.group_add(group, self.channel_name)
@@ -44,7 +46,7 @@ class OrderConsumer(AsyncJsonWebsocketConsumer):
                 "type": "connected",
                 "restaurant": restaurant.pk,
                 "user": {"id": user.id, "name": user.display_name, "role": user.role},
-                "modules": user_modules(user),
+                "modules": modules,
             }
         )
 

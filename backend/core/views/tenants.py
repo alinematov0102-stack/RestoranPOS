@@ -14,6 +14,7 @@ from ..serializers_tenancy import PlanInvoiceSerializer, RestaurantSerializer, S
 from ..subscriptions import (
     activate_license,
     change_plan,
+    manual_extend,
     ensure_subscription,
     new_license_key,
     plan_snapshot,
@@ -117,17 +118,27 @@ class RestaurantViewSet(viewsets.ModelViewSet):
             raise ValidationError({"mode": "Noto'g'ri rejim. extend yoki set bo'lishi kerak."})
         subscription = ensure_subscription(restaurant, plan)
         months = request.data.get("months") or 1
-        subscription, invoice = change_plan(
-            subscription,
-            plan,
-            months=months,
-            by=request.user,
-            method=request.data.get("method") or "manual",
-            mode=mode,
-        )
+        if mode == "set":
+            # Correction of a mistaken period; the invoice stays untouched.
+            subscription, invoice = change_plan(
+                subscription, plan, months=months, by=request.user, mode=mode
+            )
+            action = "tenant.duration_set"
+        else:
+            # A manual platform grant is not a payment: extend the period and
+            # record it in the audit log, never as a PAID invoice.
+            subscription = manual_extend(
+                subscription,
+                plan,
+                months=months,
+                by=request.user,
+                note=f"Platform tomonidan qo'lda uzaytirildi ({months} oy)",
+            )
+            invoice = None
+            action = "tenant.renewed_manual"
         audit(
             request.user,
-            "tenant.renewed" if mode == "extend" else "tenant.duration_set",
+            action,
             "Subscription",
             subscription.id,
             {"plan": plan.code, "months": months, "mode": mode},
@@ -238,8 +249,21 @@ class SubscriptionView(APIView):
         subscription, invoice = change_plan(
             subscription, plan, months=months, by=request.user, method=request.data.get("method") or "manual"
         )
-        audit(request.user, "subscription.renewed", "Subscription", subscription.id, {"plan": plan.code}, request)
-        return Response({"subscription": subscription.as_payload, "invoice": PlanInvoiceSerializer(invoice).data})
+        audit(
+            request.user,
+            "subscription.renewal_requested",
+            "Subscription",
+            subscription.id,
+            {"plan": plan.code, "invoice": invoice.id, "status": invoice.status},
+            request,
+        )
+        return Response(
+            {
+                "subscription": subscription.as_payload,
+                "invoice": PlanInvoiceSerializer(invoice).data,
+                "detail": "To'lov tasdiqlangach obuna faollashadi.",
+            }
+        )
 
 
 class LicenseActivateView(APIView):

@@ -99,6 +99,22 @@ class LogoutView(APIView):
         return Response({"detail": "Logged out."})
 
 
+class WebSocketTicketView(APIView):
+    """Issue a one-time ticket for the WebSocket handshake.
+
+    Keeping the JWT out of the WebSocket URL means it cannot end up in nginx,
+    proxy or platform logs; a ticket expires in 30 seconds and works once.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_scope = "ws_ticket"
+
+    def post(self, request):
+        from ..ws_tickets import TICKET_TTL_SECONDS, issue_ticket
+
+        return Response({"ticket": issue_ticket(request.user), "expires_in": TICKET_TTL_SECONDS})
+
+
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
 

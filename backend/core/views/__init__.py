@@ -1,4 +1,11 @@
-from .auth import LoginView, LogoutView, MeView, PasswordChangeView, RefreshView  # noqa: F401
+from .auth import (  # noqa: F401
+    LoginView,
+    LogoutView,
+    MeView,
+    PasswordChangeView,
+    RefreshView,
+    WebSocketTicketView,
+)
 from .catalog import CategoryViewSet, ProductViewSet, TableViewSet  # noqa: F401
 from .orders import KitchenQueueView, OrderViewSet  # noqa: F401
 from .reservations import ReservationViewSet  # noqa: F401

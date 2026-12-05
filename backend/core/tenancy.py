@@ -1,39 +1,61 @@
 """Per-restaurant (tenant) scoping.
 
 One deployment serves many restaurants. The active restaurant lives in a
-thread-local that is set by DRF authentication (staff requests) or resolved
-from the public menu slug; every tenant model's default manager filters by it.
+``contextvars`` context, not in a thread-local: every asyncio task, thread and
+``sync_to_async`` call gets its own copy, so parallel requests can never see
+each other's tenant. DRF authentication sets it from the authenticated user,
+public menu code sets it from the resolved slug.
 
 Management commands and migrations run without a tenant, so their querysets
 stay unfiltered and can see every restaurant.
 """
-import threading
 from contextlib import contextmanager
+from contextvars import ContextVar
 
+from asgiref.sync import markcoroutinefunction
 from django.db import models
+from django.utils.deprecation import MiddlewareMixin
 
-_state = threading.local()
+# Context variables are per task/thread copies: a value set in one request is
+# invisible to another one running at the same time.
+_restaurant = ContextVar("restoran3d_restaurant", default=None)
+_in_request = ContextVar("restoran3d_in_request", default=False)
+_bypass = ContextVar("restoran3d_bypass", default=False)
 
 
 def set_current_restaurant(restaurant):
-    _state.restaurant = restaurant
+    _restaurant.set(restaurant)
 
 
 def get_current_restaurant():
-    return getattr(_state, "restaurant", None)
+    return _restaurant.get()
 
 
 def clear_current_restaurant():
-    set_current_restaurant(None)
+    _restaurant.set(None)
 
 
 def in_request():
     """True while a web request is being served (set by TenantMiddleware)."""
-    return bool(getattr(_state, "in_request", False))
+    return bool(_in_request.get())
 
 
 def tenancy_bypassed():
-    return bool(getattr(_state, "bypass", False))
+    return bool(_bypass.get())
+
+
+@contextmanager
+def tenant_scope(restaurant):
+    """Run a block (background job, websocket handler) as one restaurant.
+
+    The previous tenant is restored on exit, so nesting and task hand-off stay
+    predictable and nothing leaks into the caller's context.
+    """
+    token = _restaurant.set(restaurant)
+    try:
+        yield restaurant
+    finally:
+        _restaurant.reset(token)
 
 
 @contextmanager
@@ -43,12 +65,11 @@ def unscoped_access():
     Only authentication (a username must be resolved before the tenant is
     known) and management jobs may use this. Normal request code never does.
     """
-    previous = tenancy_bypassed()
-    _state.bypass = True
+    token = _bypass.set(True)
     try:
         yield
     finally:
-        _state.bypass = previous
+        _bypass.reset(token)
 
 
 def scope_to_tenant(queryset):
@@ -100,19 +121,37 @@ class TenantManager(models.Manager.from_queryset(TenantQuerySet)):
         return scope_to_tenant(super().get_queryset())
 
 
-class TenantMiddleware:
-    """Clears the thread-local tenant around every request."""
+class TenantMiddleware(MiddlewareMixin):
+    """Marks the request context and clears the tenant when it ends.
+
+    Sync (WSGI, tests) and async (ASGI) requests are both supported; in async
+    mode the context is a task copy, so a slow request cannot overwrite the
+    tenant another request is using.
+    """
 
     def __init__(self, get_response):
-        self.get_response = get_response
+        super().__init__(get_response)
+        if self.async_mode:
+            # MiddlewareMixin marked the instance; keep __call__ dispatch clear.
+            markcoroutinefunction(self)
 
     def __call__(self, request):
-        _state.in_request = True
+        if self.async_mode:
+            return self.__acall__(request)
+        token = _in_request.set(True)
         try:
             return self.get_response(request)
         finally:
-            _state.in_request = False
+            _in_request.reset(token)
             # Clearing only on the way out keeps request-scoped state from
-            # leaking into the next request on this thread, while letting
+            # leaking into the next request in this context, while letting
             # authentication (or a test client) select the tenant first.
+            clear_current_restaurant()
+
+    async def __acall__(self, request):
+        token = _in_request.set(True)
+        try:
+            return await self.get_response(request)
+        finally:
+            _in_request.reset(token)
             clear_current_restaurant()

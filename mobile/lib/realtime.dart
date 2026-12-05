@@ -6,13 +6,13 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 class RealtimeService {
   RealtimeService({
     required this.url,
-    required this.token,
+    required this.ticket,
     required this.onEvent,
     required this.onConnection,
   });
 
   final String url;
-  final String token;
+  final String ticket;
   final void Function(Map<String, dynamic> event) onEvent;
   final void Function(bool connected) onConnection;
 
@@ -33,7 +33,7 @@ class RealtimeService {
     if (_closed) return;
     try {
       final channel = WebSocketChannel.connect(
-        Uri.parse('$url/ws/orders/?token=${Uri.encodeQueryComponent(token)}'),
+        Uri.parse('$url/ws/orders/?ticket=${Uri.encodeQueryComponent(ticket)}'),
       );
       await channel.ready;
       _channel = channel;

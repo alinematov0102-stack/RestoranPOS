@@ -848,6 +848,13 @@ export default {
     tables: "Столы",
     menuLink: "Меню",
     platformHint: "Только администратор платформы добавляет рестораны и управляет тарифами.",
+    durationMode: "Срок действия",
+    modeExtend: "Добавить к текущему сроку",
+    modeSet: "Установить с сегодняшнего дня",
+    durationUpdated: "Срок подписки изменён",
+    deleteSubscription: "Удалить подписку",
+    deleteSubscriptionConfirm: "Подписка этого ресторана будет удалена. Продолжить?",
+    subscriptionDeleted: "Подписка удалена",
   },
   help: {
     title: "Руководство пользователя",

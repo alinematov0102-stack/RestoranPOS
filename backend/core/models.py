@@ -202,6 +202,28 @@ class PaymentEvent(models.Model):
         return self.event_id
 
 
+class WebSocketTicket(models.Model):
+    """Single-use, short-lived ticket that authorises one WebSocket connection.
+
+    Clients exchange their access token for a ticket over a normal authenticated
+    request, so the JWT never travels in a WebSocket URL (where it would land in
+    proxy and server logs). The stored digest is the hash of the ticket: a
+    database leak does not expose usable tickets.
+    """
+
+    digest = models.CharField(max_length=64, unique=True)
+    user = models.ForeignKey("core.User", on_delete=models.CASCADE, related_name="ws_tickets")
+    expires_at = models.DateTimeField(db_index=True)
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"ticket {self.digest[:8]}…"
+
+
 class TenantModel(models.Model):
     """Base for every row that belongs to exactly one restaurant."""
 

@@ -6,6 +6,7 @@ export const authApi = {
   updateProfile: (payload) => http.patch('/auth/me/', payload),
   changePassword: (payload) => http.post('/auth/password/', payload),
   logout: (refresh) => http.post('/auth/logout/', { refresh }),
+  wsTicket: () => http.post('/auth/ws-ticket/'),
 }
 
 export const menuApi = {

@@ -164,13 +164,21 @@ class AppState extends ChangeNotifier {
     setTheme(isDark ? ThemeMode.light : ThemeMode.dark);
   }
 
-  void _connectRealtime() {
-    final token = api.access;
-    if (token == null) return;
+  Future<void> _connectRealtime() async {
+    if (api.access == null) return;
     _realtime?.close();
+    // The JWT never goes into a WebSocket URL: exchange it for a one-time ticket.
+    String? ticket;
+    try {
+      final data = await api.post('/auth/ws-ticket/');
+      if (data is Map) ticket = data['ticket']?.toString();
+    } catch (_) {
+      return;
+    }
+    if (ticket == null || api.access == null) return;
     _realtime = RealtimeService(
       url: AppConfig.wsBase.replaceAll(RegExp(r'/$'), ''),
-      token: token,
+      ticket: ticket,
       onEvent: _handleEvent,
       onConnection: (connected) {
         online = connected;

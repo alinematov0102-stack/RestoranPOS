@@ -235,6 +235,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "login": "12/min",
         "token_refresh": "30/min",
+        "ws_ticket": "60/min",
         "public": "60/min",
         "public_write": "20/min",
     },

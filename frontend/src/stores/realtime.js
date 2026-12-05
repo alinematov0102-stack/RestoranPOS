@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { tokens } from '@/api/http'
-import { systemApi } from '@/api'
+import { authApi, systemApi } from '@/api'
 import i18n from '@/i18n'
 
 let socket = null
@@ -31,12 +31,21 @@ export const useRealtimeStore = defineStore('realtime', {
     lastEvent: null,
   }),
   actions: {
-    connect() {
+    async connect() {
       if (!tokens.access) return
       if (socket && [WebSocket.OPEN, WebSocket.CONNECTING].includes(socket.readyState)) return
       manualClose = false
       this.status = 'connecting'
-      const url = `${wsBase()}/ws/orders/?token=${encodeURIComponent(tokens.access)}`
+      // A one-time ticket keeps the JWT out of the WebSocket URL (and its logs).
+      let url
+      try {
+        const { data } = await authApi.wsTicket()
+        url = `${wsBase()}/ws/orders/?ticket=${encodeURIComponent(data.ticket)}`
+      } catch (error) {
+        this.status = 'closed'
+        return
+      }
+      if (manualClose || !tokens.access) return
       socket = new WebSocket(url)
 
       socket.onopen = () => {
