@@ -6,6 +6,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from cryptography.fernet import Fernet
 from django.core.management import call_command
 from django.core.cache import cache
 from django.test import override_settings
@@ -454,16 +455,24 @@ class InventoryFinanceTests(BaseAPITest):
 
 @override_settings(BACKUP_DIR=Path(tempfile.mkdtemp(prefix="restoran-backups-")))
 class SystemTests(BaseAPITest):
-    def test_admin_can_create_and_list_backup(self):
+    def test_only_the_platform_owner_can_create_and_list_backup(self):
+        # A backup holds every restaurant's data, so a restaurant admin is not
+        # allowed to see or download it any more.
+        self.as_user(self.manager)
+        self.assertEqual(self.client.post("/api/system/backups/").status_code, 403)
+        self.assertEqual(self.client.get("/api/system/backups/").status_code, 403)
         self.as_user(self.admin)
-        response = self.client.post("/api/system/backups/")
-        self.assertEqual(response.status_code, 201, response.data)
-        listing = self.client.get("/api/system/backups/")
-        self.assertEqual(listing.status_code, 200)
-        self.assertGreaterEqual(listing.data["count"], 1)
-        name = listing.data["results"][0]["name"]
-        download = self.client.get(f"/api/system/backups/{name}/")
-        self.assertEqual(download.status_code, 200)
+        key = Fernet.generate_key().decode()
+        with override_settings(BACKUP_ENCRYPTION_KEY=key):
+            response = self.client.post("/api/system/backups/")
+            self.assertEqual(response.status_code, 201, response.data)
+            listing = self.client.get("/api/system/backups/")
+            self.assertEqual(listing.status_code, 200)
+            self.assertGreaterEqual(listing.data["count"], 1)
+            name = listing.data["results"][0]["name"]
+            self.assertTrue(name.endswith(".json.enc"), name)
+            download = self.client.get(f"/api/system/backups/{name}/")
+            self.assertEqual(download.status_code, 200)
 
     def test_backup_rejects_path_traversal(self):
         self.as_user(self.admin)
@@ -586,6 +595,7 @@ class PublicMenuTests(BaseAPITest):
         response = self.client.post(
             "/api/public/reservations/",
             {
+                "slug": self.restaurant.slug,
                 "name": "Malika",
                 "phone": "+998901112233",
                 "date": date,
@@ -618,7 +628,14 @@ class PublicMenuTests(BaseAPITest):
         date = (timezone.localdate() - timedelta(days=1)).isoformat()
         response = self.client.post(
             "/api/public/reservations/",
-            {"name": "Ali", "phone": "+998901112233", "date": date, "time": "12:00", "guests": 2},
+            {
+                "slug": self.restaurant.slug,
+                "name": "Ali",
+                "phone": "+998901112233",
+                "date": date,
+                "time": "12:00",
+                "guests": 2,
+            },
             format="json",
         )
         self.assertEqual(response.status_code, 400)

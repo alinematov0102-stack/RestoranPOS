@@ -21,14 +21,18 @@ SUFFIXES = (".json", ".json.enc")
 def _fernet():
     key = getattr(settings, "BACKUP_ENCRYPTION_KEY", "")
     if not key:
-        return None
+        # A backup holds every restaurant's data; writing it as plain JSON would
+        # leak all tenants, so a missing key is a hard error, not a fallback.
+        raise RuntimeError(
+            "BACKUP_ENCRYPTION_KEY is not configured; refusing to write an unencrypted backup."
+        )
     from cryptography.fernet import Fernet
 
     return Fernet(key.encode() if isinstance(key, str) else key)
 
 
 def encryption_enabled():
-    return _fernet() is not None
+    return bool(getattr(settings, "BACKUP_ENCRYPTION_KEY", ""))
 
 
 def new_backup_path(directory):
@@ -60,8 +64,7 @@ def read_backup(path):
     """Return the JSON bytes of a backup, decrypting encrypted ones."""
     data = Path(path).read_bytes()
     if data.startswith(MAGIC):
-        fernet = _fernet()
-        if fernet is None:
+        if not encryption_enabled():
             raise ValueError("BACKUP_ENCRYPTION_KEY is required to read this backup.")
-        data = fernet.decrypt(data[len(MAGIC) :])
+        data = _fernet().decrypt(data[len(MAGIC) :])
     return data

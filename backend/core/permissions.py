@@ -106,6 +106,22 @@ def effective_plan(restaurant):
     return subscription.plan
 
 
+def subscription_allows_writes(user):
+    """False when the restaurant's subscription lapsed.
+
+    ``is_current`` already excludes trial/active periods that ended and the
+    PAST_DUE, CANCELLED and EXPIRED statuses, so a failed payment stops writes
+    at once instead of waiting for the paid period to run out.
+    """
+    restaurant = getattr(user, "restaurant", None)
+    if restaurant is None or getattr(user, "is_superuser", False):
+        return True
+    subscription = Subscription.objects.filter(restaurant=restaurant).first()
+    if subscription is None:
+        return True
+    return subscription.is_current
+
+
 class ModulePermission(BasePermission):
     """Requires `module` on the view (or `module_map` for method-specific rules)."""
 
@@ -119,7 +135,20 @@ class ModulePermission(BasePermission):
         if module_map:
             method = "read" if request.method in SAFE_METHODS else "write"
             module = module_map.get(method, module)
+        if request.method not in SAFE_METHODS and not subscription_allows_writes(request.user):
+            self.message = "Subscription is not active. Renew it to change data."
+            return False
         return has_module(request.user, module)
+
+
+class IsPlatformOwner(BasePermission):
+    """Whole-database operations (backups) belong to the platform owner only."""
+
+    message = "Platform owner access required."
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user and user.is_authenticated and getattr(user, "is_superuser", False))
 
 
 class IsAdmin(BasePermission):

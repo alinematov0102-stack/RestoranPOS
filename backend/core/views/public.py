@@ -10,6 +10,7 @@ from ..models import Category, Order, Restaurant, RestaurantSettings, Restaurant
 from ..tenancy import set_current_restaurant, unscoped_access
 from ..serializers import OrderSerializer, PublicReservationSerializer
 from ..services import create_order, transition_order
+from ..subscriptions import accepting_public
 
 
 def pick(value):
@@ -207,6 +208,11 @@ class PublicOrderView(APIView):
                     restaurant = Restaurant.objects.filter(is_active=True).order_by("id").first()
         if restaurant is None or not restaurant.is_active:
             return Response({"detail": "Menu not found."}, status=404)
+        if not accepting_public(restaurant):
+            return Response(
+                {"detail": "This restaurant is not accepting orders right now."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         set_current_restaurant(restaurant)
         payload.pop("slug", None)
         payload["table"] = table.pk if table else None
@@ -304,7 +310,32 @@ class PublicReservationView(APIView):
     throttle_scope = "public"
 
     def post(self, request):
+        # The restaurant must be the one the guest is looking at: guessing the
+        # first active restaurant attached bookings to the wrong tenant.
+        slug = (request.data.get("slug") or "").strip()
+        if slug:
+            restaurant = Restaurant.objects.filter(slug=slug, is_active=True).first()
+            if restaurant is None:
+                return Response({"detail": "Menu not found."}, status=404)
+        else:
+            active = list(Restaurant.objects.filter(is_active=True).order_by("id")[:2])
+            if not active:
+                return Response({"detail": "Menu not found."}, status=404)
+            if len(active) > 1:
+                return Response(
+                    {"slug": "Restaurant slug is required."}, status=status.HTTP_400_BAD_REQUEST
+                )
+            restaurant = active[0]
+        set_current_restaurant(restaurant)
+        if not accepting_public(restaurant):
+            return Response(
+                {"detail": "This restaurant is not accepting bookings right now."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         serializer = PublicReservationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        reservation = serializer.save()
+        table = serializer.validated_data.get("table")
+        if table is not None and table.restaurant_id != restaurant.pk:
+            return Response({"table": "Table not found."}, status=status.HTTP_400_BAD_REQUEST)
+        reservation = serializer.save(restaurant=restaurant)
         return Response(PublicReservationSerializer(reservation).data, status=status.HTTP_201_CREATED)

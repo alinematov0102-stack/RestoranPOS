@@ -38,7 +38,7 @@ const navItems = [
   { name: 'hr', module: 'hr', icon: 'staff' },
   { name: 'tenants', module: 'tenants', icon: 'dashboard', platformOnly: true },
   { name: 'audit', module: 'audit', icon: 'audit' },
-  { name: 'backup', module: 'backup', icon: 'backup' },
+  { name: 'backup', module: 'backup', icon: 'backup', platformOnly: true },
   { name: 'settings', module: 'settings', icon: 'settings' },
   { name: 'help', module: 'help', icon: 'help' },
 ]

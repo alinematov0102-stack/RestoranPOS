@@ -19,7 +19,7 @@ from rest_framework.parsers import MultiPartParser, FormParser
 
 from ..backup import PREFIX, SUFFIXES, dump_backup, new_backup_path
 from ..models import AuditLog, Notification, RestaurantSettings, RestaurantTheme, Role
-from ..permissions import IsAdmin, ModulePermission
+from ..permissions import IsAdmin, IsPlatformOwner, ModulePermission
 from ..serializers import AuditLogSerializer, NotificationSerializer, SettingsSerializer
 from ..serializers_tenancy import RestaurantThemeSerializer
 from ..theming import template_payload
@@ -175,7 +175,9 @@ def backup_dir():
 
 
 class BackupListCreateView(APIView):
-    permission_classes = [IsAdmin]
+    # A backup dumps every restaurant's rows, so only the platform owner may
+    # list, create or download one. A restaurant admin used to reach this.
+    permission_classes = [IsPlatformOwner]
     module = "backup"
 
     def get(self, request):
@@ -210,7 +212,7 @@ class BackupListCreateView(APIView):
 
 
 class BackupDownloadView(APIView):
-    permission_classes = [IsAdmin]
+    permission_classes = [IsPlatformOwner]
     module = "backup"
 
     def get(self, request, name):

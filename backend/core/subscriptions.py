@@ -173,6 +173,20 @@ def find_license(key):
     return Subscription.objects.select_related("plan", "restaurant").filter(license_key=key).first()
 
 
+def accepting_public(restaurant):
+    """Whether guests may still place orders or bookings.
+
+    A lapsed, cancelled or expired subscription stops new public activity; the
+    staff keep read access so they can see why the site is closed.
+    """
+    if restaurant is None:
+        return False
+    subscription = Subscription.objects.filter(restaurant=restaurant).first()
+    if subscription is None:
+        return True
+    return subscription.is_current
+
+
 def ensure_subscription(restaurant, plan=None):
     """Every restaurant gets a trial subscription the first time it is needed."""
     subscription = Subscription.objects.filter(restaurant=restaurant).select_related("plan").first()

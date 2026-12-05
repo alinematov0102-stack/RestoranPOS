@@ -48,7 +48,7 @@ Brauzerda `http://127.0.0.1:5173` ochiladi, API `http://127.0.0.1:8000/api`.
 | `CORS_ALLOWED_ORIGINS` | `https://pos.example.com` |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | `https://api.example.com` |
 | `TELEGRAM_BOT_TOKEN` | Ixtiyoriy: buyurtma bildirishnomalari |
-| `BACKUP_ENCRYPTION_KEY` | Fernet kaliti: backup'larni shifrlaydi (tavsiya) |
+| `BACKUP_ENCRYPTION_KEY` | Fernet kaliti: backup'larni shifrlaydi (**majburiy** — kalitsiz backup yaratilmaydi) |
 | `PAYMENT_WEBHOOK_SECRET` | To'lov webhook imzo siri (bo'lmasa webhook 503 qaytaradi) |
 | `SECURE_SSL_REDIRECT` | Productionda `1` (HTTP → HTTPS), health probe uchun `0` |
 | `SLOW_REQUEST_MS` | Sekin API so'rov chegarasi, ms (standart 800) |
@@ -66,8 +66,11 @@ eski shifrlangan backup'larni tiklab bo'lmaydi — uni xavfsiz saqlang):
 ```bash
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
-`BACKUP_ENCRYPTION_KEY` qo'yilganda yangi backup'lar `backup-YYYYMMDD-HHMMSS.json.enc`
-bo'ladi; yuklab olish ham shifrlangan holatda beriladi. Tiklash:
+Backup butun bazani (hamma restoranlarni) o'z ichiga oladi, shuning uchun
+`BACKUP_ENCRYPTION_KEY` **majburiy**: kalit bo'lmasa `auto_backup` va API backup
+buyrug'i xato bilan to'xtaydi. Faqat platforma egasi (`is_superuser`) backup
+ro'yxatini ko'radi va yuklab oladi; restoran administratori 403 oladi.
+Shifrlash yoqilganda fayllar `backup-YYYYMMDD-HHMMSS.json.enc` bo'ladi. Tiklash:
 ```bash
 cd backend && python manage.py restore_backup backup-20261203-030000.json.enc --confirm
 ```

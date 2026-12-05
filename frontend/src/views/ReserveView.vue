@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { publicApi } from '@/api'
 import { errorKey } from '@/api/http'
 import { useUiStore } from '@/stores/ui'
@@ -10,6 +11,7 @@ import AtmosphereBg from '@/components/AtmosphereBg.vue'
 import i18n from '@/i18n'
 
 const ui = useUiStore()
+const route = useRoute()
 const t = (key) => i18n.global.t(key)
 const form = ref({
   name: '',
@@ -38,7 +40,7 @@ async function submit() {
   if (validation) return ui.toast(validation, 'error')
   submitting.value = true
   try {
-    const { data } = await publicApi.reserve({
+    const payload = {
       name: form.value.name.trim(),
       phone: form.value.phone.trim(),
       email: form.value.email.trim(),
@@ -46,7 +48,10 @@ async function submit() {
       time: form.value.time,
       guests: Number(form.value.guests),
       note: form.value.note.trim(),
-    })
+    }
+    // The backend needs the slug to attach the booking to this restaurant.
+    if (route.query.slug) payload.slug = String(route.query.slug)
+    const { data } = await publicApi.reserve(payload)
     created.value = data
   } catch (err) {
     ui.toast(t(errorKey(err)), 'error')
