@@ -39,6 +39,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // AppState is a ChangeNotifier: without this the screen keeps the snapshot
+    // it had when it was first built and never shows new notifications.
+    return ListenableBuilder(
+      listenable: _state,
+      builder: (context, _) => _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final user = _state.user;
     if (user == null) return const SizedBox.shrink();
