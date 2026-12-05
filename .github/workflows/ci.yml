@@ -50,6 +50,8 @@ jobs:
         run: npm ci
       - name: Build
         run: npm run build
+      - name: Tests
+        run: npm test
       - name: Translation keys
         working-directory: .
         run: node scripts/check-i18n.mjs
