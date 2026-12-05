@@ -94,9 +94,13 @@ async function main() {
   if (login.status !== 200) throw new Error('Login failed; run seed_demo first.')
   const token = login.body.tokens.access
   const auth = { Authorization: `Bearer ${token}` }
+  const ticketResponse = await request('/auth/ws-ticket/', { method: 'POST', headers: auth })
+  check('ws ticket', ticketResponse.status === 200 && ticketResponse.body.ticket, `status ${ticketResponse.status}`)
+  if (ticketResponse.status !== 200) throw new Error('Could not obtain a WebSocket ticket.')
+  const ticket = ticketResponse.body.ticket
 
   socket = new WebSocket(
-    `${base.replace('http', 'ws')}/ws/orders/?token=${encodeURIComponent(token)}`,
+    `${base.replace('http', 'ws')}/ws/orders/?ticket=${encodeURIComponent(ticket)}`,
     { headers: { Origin: base } },
   )
   const helloPromise = waitFor(socket, (data) => data.type === 'connected')

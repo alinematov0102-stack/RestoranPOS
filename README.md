@@ -29,6 +29,7 @@ frontend/vercel.json  Vercel sozlamasi (frontend uchun)
 - **Stollar** — holat, QR token, QR menyu havolasi.
 - **Mijozlar, ombor, moliya, hisobotlar (XLSX va PDF), audit, zaxira, sozlamalar.**
 - **Real-time** — Django Channels + WebSocket; uzilishda avtomatik qayta ulanish va bildirishnoma; buyurtma `client_uuid` bilan idempotent.
+- **WebSocket autentifikatsiyasi** — JWT URL’ga qo‘yilmaydi: `POST /api/auth/ws-ticket/` 30 soniyalik bir martalik ticket beradi, ulanish `?ticket=…` bilan ochiladi. `?token=` qo‘llab-quvvatlanmaydi.
 - **UZ / RU / EN** — Vue I18n, mahsulot va kategoriya tarjimalari, serverdagi chek matnlari.
 - **Dark / Light** — barcha sahifalarda, `localStorage`da saqlanadi.
 - **Rollar** — ADMIN, MENEJER, KASSIR, AFITSANT, OSHXONA; ruxsatlar serverda tekshiriladi (`core/permissions.py`), URL bilan chetlab o'tib bo'lmaydi.

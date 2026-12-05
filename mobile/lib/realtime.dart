@@ -3,18 +3,26 @@ import 'dart:convert';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+/// Creates a channel for a URL. Injectable so tests never hit the network.
+typedef WsConnector = WebSocketChannel Function(Uri uri);
+
 class RealtimeService {
   RealtimeService({
     required this.url,
-    required this.ticket,
+    required this.ticketProvider,
     required this.onEvent,
     required this.onConnection,
-  });
+    WsConnector? connector,
+  }) : _connector = connector ?? WebSocketChannel.connect;
 
   final String url;
-  final String ticket;
+
+  /// Tickets are single-use and short-lived, so every attempt — including each
+  /// reconnect — must ask for a fresh one.
+  final Future<String?> Function() ticketProvider;
   final void Function(Map<String, dynamic> event) onEvent;
   final void Function(bool connected) onConnection;
+  final WsConnector _connector;
 
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
@@ -24,17 +32,32 @@ class RealtimeService {
 
   bool get connected => _channel != null;
 
+  /// WebSocket URL carrying a one-time ticket; the JWT never reaches this URL.
+  String wsUrl(String ticket) =>
+      '$url/ws/orders/?ticket=${Uri.encodeQueryComponent(ticket)}';
+
   void connect() {
     _closed = false;
-    _open();
+    connectOnce();
   }
 
-  Future<void> _open() async {
+  /// One connection attempt with a freshly issued ticket.
+  Future<void> connectOnce() async {
     if (_closed) return;
+    String? ticket;
     try {
-      final channel = WebSocketChannel.connect(
-        Uri.parse('$url/ws/orders/?ticket=${Uri.encodeQueryComponent(ticket)}'),
-      );
+      ticket = await ticketProvider();
+    } catch (_) {
+      ticket = null;
+    }
+    if (_closed) return;
+    if (ticket == null || ticket.isEmpty) {
+      onConnection(false);
+      _scheduleReconnect();
+      return;
+    }
+    try {
+      final channel = _connector(Uri.parse(wsUrl(ticket)));
       await channel.ready;
       _channel = channel;
       _attempt = 0;
@@ -68,7 +91,7 @@ class RealtimeService {
     _attempt += 1;
     final seconds = _attempt > 5 ? 30 : (1 << _attempt);
     _retry?.cancel();
-    _retry = Timer(Duration(seconds: seconds), _open);
+    _retry = Timer(Duration(seconds: seconds), connectOnce);
   }
 
   void close() {

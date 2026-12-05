@@ -132,6 +132,24 @@ class WebSocketMiddlewareTests(TransactionTestCase):
         self.assertEqual(seen["auth"], "none")
         self.assertFalse(seen["user"].is_authenticated)
 
+    def test_a_jwt_in_the_query_string_is_rejected(self):
+        """Access tokens must go through the ticket endpoint, never the URL."""
+        from rest_framework_simplejwt.tokens import AccessToken
+
+        token = str(AccessToken.for_user(self.admin))
+        seen = self.run_scope(f"token={token}")
+        self.assertEqual(seen["auth"], "none")
+        self.assertFalse(seen["user"].is_authenticated)
+
+    def test_a_ticket_wins_over_a_jwt_in_the_query_string(self):
+        from rest_framework_simplejwt.tokens import AccessToken
+
+        ticket = issue_ticket(self.admin)
+        token = str(AccessToken.for_user(self.admin))
+        seen = self.run_scope(f"ticket={ticket}&token={token}")
+        self.assertEqual(seen["auth"], "ticket")
+        self.assertTrue(seen["user"].is_authenticated)
+
 
 class WebSocketTenantIsolationTests(TransactionTestCase):
     """A connected client only receives its own restaurant's events."""

@@ -167,18 +167,10 @@ class AppState extends ChangeNotifier {
   Future<void> _connectRealtime() async {
     if (api.access == null) return;
     _realtime?.close();
-    // The JWT never goes into a WebSocket URL: exchange it for a one-time ticket.
-    String? ticket;
-    try {
-      final data = await api.post('/auth/ws-ticket/');
-      if (data is Map) ticket = data['ticket']?.toString();
-    } catch (_) {
-      return;
-    }
-    if (ticket == null || api.access == null) return;
     _realtime = RealtimeService(
       url: AppConfig.wsBase.replaceAll(RegExp(r'/$'), ''),
-      ticket: ticket,
+      // Every attempt asks for a new ticket: they are single-use and expire.
+      ticketProvider: _issueWsTicket,
       onEvent: _handleEvent,
       onConnection: (connected) {
         online = connected;
@@ -186,6 +178,17 @@ class AppState extends ChangeNotifier {
       },
     );
     _realtime!.connect();
+  }
+
+  Future<String?> _issueWsTicket() async {
+    if (api.access == null) return null;
+    try {
+      final data = await api.post('/auth/ws-ticket/');
+      if (data is Map) return data['ticket']?.toString();
+    } catch (_) {
+      return null;
+    }
+    return null;
   }
 
   void _handleEvent(Map<String, dynamic> event) {

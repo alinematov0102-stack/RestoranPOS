@@ -44,11 +44,13 @@ new ──accept──► accepted ──prepare──► preparing ──ready�
 
 ## Real-time
 
-- Manzil: `ws://<host>/ws/orders/?token=<JWT access>`.
+- Manzil: `ws://<host>/ws/orders/?ticket=<bir martalik ticket>`.
+- Ticket: `POST /api/auth/ws-ticket/` (JWT `Authorization` bilan) → 30 soniya yashaydigan, bir marta ishlatiladigan qiymat; server faqat SHA-256 digest’ini saqlaydi.
+- Query’da JWT (`?token=`) **qabul qilinmaydi**: URL manzillar proksi, brauzer va server loglariga tushadi. Har qayta ulanishda yangi ticket olinadi.
 - Server `connected` xabarida foydalanuvchi va modullarni yuboradi.
 - Hodisalar: `order.created`, `order.updated`, `order.paid`, `order.ready`, `order.cancelled` va bildirishnomalar.
 - Vue store (`frontend/src/stores/realtime.js`) uzilishda eksponensial backoff bilan qayta ulanadi va revision counter orqali sahifalarni yangilaydi.
-- Flutter (`mobile/lib/realtime.dart`) xuddi shu protokolni ishlatadi, 30 s gacha backoff bilan.
+- Flutter (`mobile/lib/realtime.dart`) xuddi shu protokolni ishlatadi, 30 s gacha backoff bilan; har urinishda `ticketProvider` orqali yangi ticket oladi.
 
 ## Rollar va ruxsatlar
 
