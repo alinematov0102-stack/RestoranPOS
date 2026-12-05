@@ -63,8 +63,11 @@ def broadcast(event, payload):
     if not restaurant_id:
         logger.warning("Skipped %s broadcast: no restaurant on the payload", event)
         return
+    # Every staff socket joins the "orders" group, kitchen staff included, so one
+    # send is enough. Sending to the "notifications" group as well delivered each
+    # event twice to clients that joined both.
     _group_send(
-        restaurant_groups(restaurant_id),
+        [group_name(restaurant_id, "orders")],
         {"type": "order.event", "event": event, "payload": payload},
     )
 

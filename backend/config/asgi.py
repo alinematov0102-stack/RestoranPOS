@@ -1,18 +1,16 @@
 import os
+from urllib.parse import urlparse
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 from channels.routing import ProtocolTypeRouter, URLRouter  # noqa: E402
-from channels.security.websocket import OriginValidator  # noqa: E402
 from django.conf import settings  # noqa: E402
 from django.core.asgi import get_asgi_application  # noqa: E402
-from urllib.parse import urlparse  # noqa: E402
 
 django_asgi_app = get_asgi_application()
 
 from core.middleware_ws import JWTAuthMiddleware  # noqa: E402
 from core.routing import websocket_urlpatterns  # noqa: E402
-
 
 
 def ws_allowed_origins():
@@ -28,10 +26,33 @@ def ws_allowed_origins():
     return sorted(origins)
 
 
+class OriginOrNativeValidator:
+    """Validate the Origin header when there is one.
+
+    Browsers always send Origin on a WebSocket handshake, so a foreign one is
+    rejected. Native clients (the Flutter app) send no Origin header at all, and
+    channels' stock OriginValidator treats that as a denial; here an absent
+    Origin is allowed and the single-use ticket remains the authentication.
+    """
+
+    def __init__(self, app, allowed_origins):
+        self.app = app
+        self.allowed = {origin.lower() for origin in allowed_origins if origin}
+
+    async def __call__(self, scope, receive, send):
+        origin = dict(scope.get("headers") or []).get(b"origin")
+        if origin is None:
+            return await self.app(scope, receive, send)
+        parsed = urlparse(origin.decode("latin-1"))
+        if parsed.scheme in {"http", "https", "ws", "wss"} and parsed.netloc.lower() in self.allowed:
+            return await self.app(scope, receive, send)
+        await send({"type": "websocket.close", "code": 1008})
+
+
 application = ProtocolTypeRouter(
     {
         "http": django_asgi_app,
-        "websocket": OriginValidator(
+        "websocket": OriginOrNativeValidator(
             JWTAuthMiddleware(URLRouter(websocket_urlpatterns)),
             ws_allowed_origins(),
         ),

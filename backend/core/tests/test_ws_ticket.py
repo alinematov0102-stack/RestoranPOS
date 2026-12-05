@@ -172,6 +172,35 @@ class WebSocketTenantIsolationTests(TransactionTestCase):
         self.assertTrue(connected, f"the WebSocket handshake was refused: {detail}")
         return communicator
 
+    def test_native_client_without_origin_can_connect(self):
+        """The Flutter app sends no Origin header; the ticket is the auth."""
+
+        async def inner():
+            ticket = await database_sync_to_async(issue_ticket)(self.alpha_admin)
+            communicator = WebsocketCommunicator(application, f"/ws/orders/?ticket={ticket}")
+            connected, detail = await communicator.connect()
+            try:
+                self.assertTrue(connected, f"a native client was refused: {detail}")
+                hello = await communicator.receive_json_from(timeout=5)
+                self.assertEqual(hello["restaurant"], self.alpha.pk)
+            finally:
+                await communicator.disconnect()
+
+        async_to_sync(inner)()
+
+    def test_foreign_origin_is_rejected(self):
+        async def inner():
+            ticket = await database_sync_to_async(issue_ticket)(self.alpha_admin)
+            communicator = WebsocketCommunicator(
+                application,
+                f"/ws/orders/?ticket={ticket}",
+                headers=[(b"origin", b"http://evil.example")],
+            )
+            connected, _ = await communicator.connect()
+            self.assertFalse(connected)
+
+        async_to_sync(inner)()
+
     def test_connection_is_scoped_to_the_users_restaurant(self):
         async def inner():
             alpha = await self._open(self.alpha_admin)

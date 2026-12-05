@@ -51,6 +51,11 @@ for _host in (env("RENDER_EXTERNAL_HOSTNAME"), env("RAILWAY_PUBLIC_DOMAIN")):
         ALLOWED_HOSTS.append(_host)
 if env("RAILWAY_ENVIRONMENT") and "healthcheck.railway.app" not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append("healthcheck.railway.app")  # Railway's deploy health probe
+# The Android emulator reaches the host through 10.0.2.2, which only resolves
+# inside the emulator. Local development needs it; production never gets it.
+if DEBUG and "10.0.2.2" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append("10.0.2.2")
+
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
 CSRF_COOKIE_HTTPONLY = False  # Vue reads the cookie only for the admin session
 

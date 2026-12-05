@@ -149,7 +149,10 @@ class RealtimeIsolationTests(TestCase):
             broadcast("order.created", {"id": 1, "restaurant_id": 7, "number": "A-1"})
 
         groups = {group for group, _ in layer.sent}
-        self.assertEqual(groups, {"restoran_7_orders", "restoran_7_notifications"})
+        # One send only: a socket that joined both groups would otherwise receive
+        # every event twice.
+        self.assertEqual(groups, {"restoran_7_orders"})
+        self.assertEqual(len(layer.sent), 1)
         self.assertTrue(all(message["payload"]["restaurant_id"] == 7 for _, message in layer.sent))
 
     def test_broadcast_without_restaurant_is_dropped(self):
